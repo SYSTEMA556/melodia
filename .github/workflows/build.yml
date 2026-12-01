@@ -1,0 +1,58 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # android フォルダのうち、リポジトリに無いファイル（gradle 設定やアイコン）を生成する。
+      # 既にあるファイル（AndroidManifest.xml / MainActivity.kt）は上書きされない。
+      - name: Android プロジェクトの残りを生成
+        run: |
+          flutter create --platforms=android --org com.systema556 --project-name melodia .
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
+
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - run: flutter build apk --release
+
+      # 毎回同じ鍵で署名し直す（上書きインストールで更新できるように）
+      - name: 署名
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks signing/melodia.jks --ks-pass pass:melodia \
+            --key-pass pass:melodia --ks-key-alias melodia \
+            --out melodia.apk build/app/outputs/flutter-apk/app-release.apk
+          "$BT/apksigner" verify melodia.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melodia-apk
+          path: melodia.apk
+
+      - name: リリースに apk を置く
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Melodia build ${{ github.run_number }}
+          files: melodia.apk
