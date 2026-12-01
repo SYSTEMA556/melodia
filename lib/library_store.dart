@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
@@ -17,9 +20,10 @@ class NativeLibrary {
   static Future<bool> requestAudioPermission() async =>
       await _ch.invokeMethod<bool>('requestAudioPermission') ?? false;
 
-  static Future<List<Song>> querySongs() async {
+  /// MediaStore から取った生データ（キャッシュ保存用にそのまま返す）
+  static Future<List<Map<String, dynamic>>> querySongsRaw() async {
     final list = await _ch.invokeMethod<List<dynamic>>('querySongs') ?? [];
-    return list.map((e) => Song.fromMap(e as Map)).toList();
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   static Future<String?> artwork(
@@ -107,7 +111,21 @@ class LibraryStore extends ChangeNotifier {
     return null;
   }
 
+  /// アプリ画面なしで起動した時（Android Auto など）は端末への問い合わせが
+  /// 使えないので、前回保存したキャッシュから読み込む。そのとき true。
+  bool fromCache = false;
+  Completer<void>? _loading;
+
+  /// 読み込み済みでなければ読み込む（Android Auto から呼ばれる）
+  Future<void> ensureLoaded() async {
+    if (status == LibraryStatus.ready) return;
+    if (_loading != null) return _loading!.future;
+    await load(askPermission: false);
+  }
+
   Future<void> load({bool askPermission = true}) async {
+    if (_loading != null) return _loading!.future;
+    final completer = _loading = Completer<void>();
     status = LibraryStatus.loading;
     notifyListeners();
     try {
@@ -117,17 +135,48 @@ class LibraryStore extends ChangeNotifier {
       }
       if (!ok) {
         status = LibraryStatus.noPermission;
-        notifyListeners();
-        return;
+      } else {
+        final raw = await NativeLibrary.querySongsRaw();
+        _build(raw.map(Song.fromMap).toList());
+        fromCache = false;
+        status = LibraryStatus.ready;
+        unawaited(_saveCache(raw));
       }
-      final list = await NativeLibrary.querySongs();
-      _build(list);
-      status = LibraryStatus.ready;
+    } on MissingPluginException {
+      await _loadFromCache();
     } catch (e) {
       errorMessage = e.toString();
       status = LibraryStatus.error;
     }
+    _loading = null;
+    completer.complete();
     notifyListeners();
+  }
+
+  Future<File> _cacheFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/library_cache.json');
+  }
+
+  Future<void> _saveCache(List<Map<String, dynamic>> raw) async {
+    try {
+      await (await _cacheFile()).writeAsString(jsonEncode(raw));
+    } catch (_) {}
+  }
+
+  Future<void> _loadFromCache() async {
+    try {
+      final file = await _cacheFile();
+      if (await file.exists()) {
+        final list = jsonDecode(await file.readAsString()) as List;
+        _build(list.map((e) => Song.fromMap(e as Map)).toList());
+        fromCache = true;
+        status = LibraryStatus.ready;
+        return;
+      }
+    } catch (_) {}
+    errorMessage = 'ライブラリを読み込めませんでした。一度アプリを開いてください。';
+    status = LibraryStatus.error;
   }
 
   Future<void> rescan() async {

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 
 import 'library_store.dart';
 import 'player.dart';
@@ -14,14 +13,9 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.systema556.melodia.channel.audio',
-    androidNotificationChannelName: '音楽の再生',
-    androidNotificationOngoing: true,
-    notificationColor: accent,
-  );
   await UserData.instance.init();
-  await PlayerController.instance.init();
+  // 通知・Bluetooth・Android Auto との接続もここで行う
+  await PlayerController.instance.init(notificationColor: accent);
 
   // 画面同士のつながりを登録
   AlbumPageLink.build = (album) => AlbumDetailScreen(album: album);
@@ -48,15 +42,42 @@ class MelodiaApp extends StatelessWidget {
   }
 }
 
-class HomeShell extends StatelessWidget {
+class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   static const _roots = <Widget>[
     HomeScreen(),
     CoverFlowScreen(),
     LibraryScreen(),
     SearchScreen(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Android Auto から先に起動していた場合は、画面を開いた時に読み直す
+    final store = LibraryStore.instance;
+    if (state == AppLifecycleState.resumed &&
+        (store.fromCache || store.status == LibraryStatus.error)) {
+      store.load();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
