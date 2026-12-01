@@ -20,4 +20,4 @@ android/gradle/wrapper/gradle-wrapper.jar
 android/**/GeneratedPluginRegistrant.java
 android/app/.cxx/
 *.keystore
-!signing/melodia.jks
+*.jks

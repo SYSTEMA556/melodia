@@ -37,13 +37,23 @@ jobs:
       - run: flutter build apk --release
 
       # 毎回同じ鍵で署名し直す（上書きインストールで更新できるように）
+      # 鍵は GitHub Secrets（KEYSTORE_BASE64 / KEYSTORE_PASSWORD）から取り出す
       - name: 署名
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secrets の KEYSTORE_BASE64 / KEYSTORE_PASSWORD が未登録です（README参照）"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" sign --ks signing/melodia.jks --ks-pass pass:melodia \
-            --key-pass pass:melodia --ks-key-alias melodia \
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" \
+            --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias melodia \
             --out melodia.apk build/app/outputs/flutter-apk/app-release.apk
           "$BT/apksigner" verify melodia.apk
+          rm -f "$RUNNER_TEMP/release.jks"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -41,10 +41,19 @@ Music/
 1. `flutter create` で android フォルダの足りないファイルを生成（`AndroidManifest.xml` と `MainActivity.kt` はリポジトリのものを使用）
 2. `flutter analyze` と `flutter test`
 3. `flutter build apk --release`
-4. `signing/melodia.jks` で署名し直し、Releases に `melodia.apk` を置く
+4. GitHub Secrets の鍵で署名し直し、Releases に `melodia.apk` を置く
 
 毎回同じ鍵で署名するので、新しい apk を上書きインストールすればデータを残したまま更新できます。
-※ 鍵はリポジトリに入っています（個人で使う前提）。配布する場合は GitHub Secrets に移してください。
+
+### 署名鍵（Secrets）
+
+| Name | 中身 |
+|---|---|
+| `KEYSTORE_BASE64` | 鍵ファイル（PKCS12, alias `melodia`）を base64 にした1行 |
+| `KEYSTORE_PASSWORD` | 鍵のパスワード |
+
+鍵はリポジトリには置きません。フォークして自分でビルドする場合は、自分の鍵を作って同じ名前で登録してください。
+※ 履歴に残っている `signing/melodia.jks` は公開済みの旧鍵で、もう使っていません。
 
 ## フォルダ構成
 
