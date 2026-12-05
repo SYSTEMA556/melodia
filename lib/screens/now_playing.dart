@@ -1,5 +1,6 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../beat.dart';
@@ -83,7 +84,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 backgroundColor: Colors.black,
                 body: Stack(
                   children: [
-                    Positioned.fill(child: _BeatBackground(song: song)),
+                    Positioned.fill(child: _AmbientBackground(song: song)),
                     SafeArea(
                       child: Column(
                         children: [
@@ -680,86 +681,78 @@ class QueuePanel extends StatelessWidget {
 
 
 // ------------------------------------------------------------
-// 背景：ジャケットのぼかし＋低音に合わせた明るさの変化
+// 背景：ジャケットのぼかしを、拍とは関係なくゆっくり動かす
+// （明滅はさせない。40秒かけて一周するくらいの、ゆるい揺らぎ）
 // ------------------------------------------------------------
 
-class _BeatBackground extends StatefulWidget {
+class _AmbientBackground extends StatefulWidget {
   final Song song;
-  const _BeatBackground({required this.song});
+  const _AmbientBackground({required this.song});
 
   @override
-  State<_BeatBackground> createState() => _BeatBackgroundState();
+  State<_AmbientBackground> createState() => _AmbientBackgroundState();
 }
 
-class _BeatBackgroundState extends State<_BeatBackground>
+class _AmbientBackgroundState extends State<_AmbientBackground>
     with SingleTickerProviderStateMixin {
-  late final Ticker _ticker;
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 40));
   late Widget _background;
-  double _level = 0;
 
   @override
   void initState() {
     super.initState();
     _background = RepaintBoundary(child: BlurredArtwork(song: widget.song));
-    _ticker = createTicker(_onTick)..start();
+    UserData.instance.addListener(_sync);
+    _sync();
   }
 
   @override
-  void didUpdateWidget(covariant _BeatBackground oldWidget) {
+  void didUpdateWidget(covariant _AmbientBackground oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.song.id != widget.song.id) {
       _background = RepaintBoundary(child: BlurredArtwork(song: widget.song));
     }
   }
 
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
+  void _sync() {
+    final on = UserData.instance.ambientMotion;
+    if (on && !_c.isAnimating) _c.repeat();
+    if (!on && _c.isAnimating) _c.stop();
   }
 
-  void _onTick(Duration _) {
-    final mode = UserData.instance.visualMode;
-    final player = PlayerController.instance.player;
-    double target = 0;
-    if (mode > 0 && player.playing) {
-      target = BeatEngine.instance.levelAt(player.position);
-    }
-    // 強くなる時はすぐ、弱くなる時はゆっくり（点滅ではなく「呼吸」に見せる）
-    final next = target > _level ? _level + (target - _level) * 0.6 : _level * 0.9;
-    if ((next - _level).abs() > 0.003 || (next == 0 && _level != 0)) {
-      setState(() => _level = next < 0.003 ? 0 : next);
-    }
+  @override
+  void dispose() {
+    UserData.instance.removeListener(_sync);
+    _c.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final strength = UserData.instance.visualMode >= 2 ? 1.0 : 0.5;
-    final l = _level * strength;
     return Stack(
       fit: StackFit.expand,
       children: [
-        // ぼかし画像は作り直さない（重いので）
-        _background,
-        // 低音が強いほど暗幕が薄くなる＝明るくなる
-        Container(
-            color: Colors.black.withValues(alpha: (0.32 - 0.2 * l).clamp(0.08, 0.32))),
-        // 画面の外側がふわっと光る
-        if (l > 0)
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  radius: 1.05,
-                  colors: [
-                    Colors.transparent,
-                    Colors.white.withValues(alpha: 0.22 * l),
-                  ],
-                  stops: const [0.55, 1.0],
+        AnimatedBuilder(
+          animation: _c,
+          child: _background,
+          builder: (context, child) {
+            if (!UserData.instance.ambientMotion) return child!;
+            final t = _c.value * 2 * math.pi;
+            // ゆっくり回りながら、少し漂って、少し膨らむ
+            return Transform.translate(
+              offset: Offset(math.sin(t) * 24, math.cos(t * 2) * 18),
+              child: Transform.rotate(
+                angle: math.sin(t) * 0.12,
+                child: Transform.scale(
+                  scale: 1.12 + 0.06 * math.sin(t * 3),
+                  child: child,
                 ),
               ),
-            ),
-          ),
+            );
+          },
+        ),
+        Container(color: Colors.black.withValues(alpha: 0.32)),
       ],
     );
   }
@@ -788,7 +781,7 @@ class _CenterInfo extends StatelessWidget {
           listenable: Listenable.merge([BeatEngine.instance, UserData.instance]),
           builder: (context, _) {
             final bpm = BeatEngine.instance.currentBpm;
-            if (UserData.instance.visualMode == 0 || bpm == null) {
+            if (!UserData.instance.bpmAnalysis || bpm == null) {
               return const SizedBox.shrink();
             }
             return Text('${bpm.round()} BPM',

@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
-
 import 'package:flutter/foundation.dart';
 
 import 'library_store.dart';
@@ -39,7 +37,7 @@ class BeatChunk {
   }
 }
 
-/// 再生中の曲を30秒ずつ先回りして分析する係。
+/// 再生中の曲を30秒ずつ先回りして分析し、BPM を出す係。
 /// ・最初の30秒を分析 → 残り10秒になったら次の30秒
 /// ・途中に飛んだらそこから分析し直す
 /// ・結果はメモリの中だけ（曲が変わったら捨てる）。BPM の数値だけ保存
@@ -68,7 +66,7 @@ class BeatEngine extends ChangeNotifier {
     _onSettings();
   }
 
-  bool get enabled => UserData.instance.visualMode > 0;
+  bool get enabled => UserData.instance.bpmAnalysis;
 
   void _onSettings() {
     if (enabled) {

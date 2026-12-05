@@ -87,36 +87,27 @@ class _SettingsScreenState extends State<SettingsScreen>
           _header('再生画面'),
           ListenableBuilder(
             listenable: UserData.instance,
-            builder: (context, _) => Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('背景の動き', style: TextStyle(fontSize: 16)),
-                  const SizedBox(height: 4),
-                  Text(
-                    '低音（キックやベース）に合わせて背景がふわっと明るくなります。'
-                    '曲は30秒ずつスマホの中だけで分析します（マイク・通信は使いません）。'
-                    'オンにすると BPM も表示され、ライブラリを BPM で並べられるようになります。',
-                    style: TextStyle(fontSize: 12, color: subtleColor(context)),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 0, label: Text('オフ')),
-                        ButtonSegment(value: 1, label: Text('控えめ')),
-                        ButtonSegment(value: 2, label: Text('しっかり')),
-                      ],
-                      selected: {UserData.instance.visualMode},
-                      onSelectionChanged: (v) =>
-                          UserData.instance.setVisualMode(v.first),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ),
+            builder: (context, _) => Column(
+              children: [
+                SwitchListTile(
+                  activeTrackColor: accent,
+                  secondary: const Icon(Icons.blur_on_rounded),
+                  title: const Text('背景をゆっくり動かす'),
+                  subtitle: const Text('ジャケットのぼかしが、ゆるく漂います（音には反応しません）'),
+                  value: UserData.instance.ambientMotion,
+                  onChanged: UserData.instance.setAmbientMotion,
+                ),
+                SwitchListTile(
+                  activeTrackColor: accent,
+                  secondary: const Icon(Icons.speed_rounded),
+                  title: const Text('BPM を分析して表示'),
+                  subtitle: const Text(
+                      '再生中の曲を30秒ずつスマホの中だけで分析します（マイク・通信なし）。'
+                      'ライブラリを BPM で並べられるようになります'),
+                  value: UserData.instance.bpmAnalysis,
+                  onChanged: UserData.instance.setBpmAnalysis,
+                ),
+              ],
             ),
           ),
           _header('サウンド'),

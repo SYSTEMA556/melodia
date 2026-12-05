@@ -350,8 +350,11 @@ class UserData extends ChangeNotifier {
   final Map<int, double> bpms = {};
   Timer? _bpmSaveTimer;
 
-  /// 再生画面の背景の動き 0=オフ 1=控えめ 2=しっかり
-  int visualMode = 0;
+  /// 再生画面の背景をゆっくり動かす（拍とは関係なし）
+  bool ambientMotion = true;
+
+  /// 再生中の曲の BPM を分析して表示する
+  bool bpmAnalysis = false;
 
   bool eqEnabled = false;
   String eqPreset = 'フラット';
@@ -376,7 +379,8 @@ class UserData extends ChangeNotifier {
       });
       final bp = jsonDecode(_prefs.getString('bpms') ?? '{}') as Map;
       bp.forEach((k, v) => bpms[int.parse(k as String)] = (v as num).toDouble());
-      visualMode = _prefs.getInt('visualMode') ?? 0;
+      ambientMotion = _prefs.getBool('ambientMotion') ?? true;
+      bpmAnalysis = _prefs.getBool('bpmAnalysis') ?? false;
       eqEnabled = _prefs.getBool('eqEnabled') ?? false;
       eqPreset = _prefs.getString('eqPreset') ?? 'フラット';
       eqGains = (_prefs.getStringList('eqGains') ?? [])
@@ -473,7 +477,7 @@ class UserData extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ----- BPM・背景の動き -----
+  // ----- BPM・背景 -----
   double? bpmOf(int id) => bpms[id];
 
   void setBpm(int id, double bpm) {
@@ -497,9 +501,15 @@ class UserData extends ChangeNotifier {
     if (bpms.length != before) _saveBpms();
   }
 
-  void setVisualMode(int mode) {
-    visualMode = mode;
-    _prefs.setInt('visualMode', mode);
+  void setAmbientMotion(bool on) {
+    ambientMotion = on;
+    _prefs.setBool('ambientMotion', on);
+    notifyListeners();
+  }
+
+  void setBpmAnalysis(bool on) {
+    bpmAnalysis = on;
+    _prefs.setBool('bpmAnalysis', on);
     notifyListeners();
   }
 
