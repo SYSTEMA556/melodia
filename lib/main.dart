@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'beat.dart';
 import 'library_store.dart';
 import 'player.dart';
 import 'screens/home.dart';
@@ -16,6 +17,7 @@ Future<void> main() async {
   await UserData.instance.init();
   // 通知・Bluetooth・Android Auto との接続もここで行う
   await PlayerController.instance.init(notificationColor: accent);
+  BeatEngine.instance.start();
 
   // 画面同士のつながりを登録
   AlbumPageLink.build = (album) => AlbumDetailScreen(album: album);

@@ -62,6 +62,7 @@ class PlayerController extends ChangeNotifier {
       _maybeRecord();
       notifyListeners();
     });
+    player.currentIndexStream.listen((_) => _refillIfNeeded());
     player.shuffleModeEnabledStream.listen((_) => notifyListeners());
     player.loopModeStream.listen((_) => notifyListeners());
     player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace st) {
@@ -88,25 +89,117 @@ class PlayerController extends ChangeNotifier {
     return null;
   }
 
+  /// 一度にプレーヤーへ渡す曲数。27000曲を一度に渡すと重くなるので、
+  /// これより多いリストは少しずつ足していく
+  static const _window = 300;
+  static const _refillAt = 30;
+  static const _refillCount = 200;
+
+  /// まだプレーヤーに渡していない続きの曲
+  List<Song> _pending = [];
+
   /// 曲のリストを再生（index の曲から。shuffle なら順番をシャッフル）
   Future<void> playSongs(List<Song> songs,
       {int index = 0, bool shuffle = false}) async {
     if (songs.isEmpty) return;
     _lastRecordedId = null;
-    final start =
-        shuffle ? (DateTime.now().microsecondsSinceEpoch % songs.length) : index;
     try {
       await player.setShuffleModeEnabled(false);
-      await player.setAudioSources(songs.map(_source).toList(),
-          initialIndex: start, initialPosition: Duration.zero);
-      if (shuffle) {
-        await player.shuffle();
-        await player.setShuffleModeEnabled(true);
+      if (songs.length <= _window) {
+        _pending = [];
+        final start = shuffle
+            ? (DateTime.now().microsecondsSinceEpoch % songs.length)
+            : index;
+        await player.setAudioSources(songs.map(_source).toList(),
+            initialIndex: start, initialPosition: Duration.zero);
+        if (shuffle) {
+          await player.shuffle();
+          await player.setShuffleModeEnabled(true);
+        }
+      } else {
+        // 大きなリスト：シャッフルはここで並べ替えてしまい、先頭から少しずつ渡す
+        final order = shuffle ? ([...songs]..shuffle()) : songs;
+        final start = shuffle ? 0 : index.clamp(0, songs.length - 1);
+        final before = order.sublist(
+            (start - 20).clamp(0, order.length), start); // 「前の曲」用に少しだけ
+        final end = (start + _window).clamp(0, order.length);
+        final first = order.sublist(start, end);
+        _pending = order.sublist(end);
+        await player.setAudioSources(
+            [...before, ...first].map(_source).toList(),
+            initialIndex: before.length,
+            initialPosition: Duration.zero);
       }
       unawaited(player.play());
       unawaited(_applySavedEq());
     } catch (e) {
       debugPrint('再生できませんでした: $e');
+    }
+  }
+
+  /// 残りが少なくなったら続きを足す
+  Future<void> _refillIfNeeded() async {
+    if (_pending.isEmpty) return;
+    final cur = player.currentIndex ?? 0;
+    if (player.sequence.length - cur > _refillAt) return;
+    final take = _pending.take(_refillCount).toList();
+    _pending = _pending.sublist(take.length);
+    await player.addAudioSources(take.map(_source).toList());
+  }
+
+  /// 削除した曲をキューから外す（再生中の曲なら次へ）
+  Future<void> removeDeleted(Set<int> ids) async {
+    _pending = _pending.where((s) => !ids.contains(s.id)).toList();
+    final seq = player.sequence;
+    for (var i = seq.length - 1; i >= 0; i--) {
+      final s = songOf(seq[i]);
+      if (s != null && ids.contains(s.id)) {
+        try {
+          await player.removeAudioSourceAt(i);
+        } catch (_) {}
+      }
+    }
+    if (player.sequence.isEmpty) {
+      await player.stop();
+      current = null;
+    }
+    notifyListeners();
+  }
+
+  // ---------- 長押しの早送り・巻き戻し ----------
+
+  Timer? _scanTimer;
+  DateTime? _scanStart;
+  bool _scanWasPlaying = false;
+
+  /// 今の早送りの倍率（表示用。0 なら早送りしていない、マイナスは巻き戻し）
+  final ValueNotifier<int> scanSpeed = ValueNotifier(0);
+
+  /// 押している時間で速くなる：0〜2秒 約8倍 / 2〜5秒 約20倍 / 5秒〜 約60倍
+  void startScan({required bool forward}) {
+    stopScan();
+    _scanStart = DateTime.now();
+    _scanWasPlaying = player.playing;
+    _scanTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      final held = DateTime.now().difference(_scanStart!).inMilliseconds;
+      final stepSec = held < 2000 ? 2 : (held < 5000 ? 5 : 15);
+      scanSpeed.value = forward ? stepSec * 4 : -stepSec * 4;
+      final dur = player.duration ?? current?.duration ?? Duration.zero;
+      var next = player.position + Duration(seconds: forward ? stepSec : -stepSec);
+      if (next < Duration.zero) next = Duration.zero;
+      if (dur > Duration.zero && next >= dur) {
+        next = dur - const Duration(milliseconds: 500);
+      }
+      player.seek(next);
+    });
+  }
+
+  void stopScan() {
+    _scanTimer?.cancel();
+    _scanTimer = null;
+    if (scanSpeed.value != 0) {
+      scanSpeed.value = 0;
+      if (_scanWasPlaying && !player.playing) unawaited(player.play());
     }
   }
 

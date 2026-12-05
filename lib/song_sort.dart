@@ -11,6 +11,7 @@ enum SongSortKey {
   playCount('再生回数', true),
   lastPlayed('最後に再生した日', true),
   bitrate('ビットレート', true),
+  bpm('BPM（テンポ）', true),
   duration('再生時間', true),
   year('リリース年', true),
   size('ファイルサイズ', true),
@@ -46,6 +47,8 @@ enum SongSortKey {
         return desc ? '多い順' : '少ない順';
       case bitrate:
         return desc ? '高い順' : '低い順';
+      case bpm:
+        return desc ? '速い順' : '遅い順';
       case duration:
         return desc ? '長い順' : '短い順';
       case size:
@@ -128,6 +131,17 @@ List<Song> sortSongs(List<Song> songs, SongSortKey key, bool desc) {
       });
     case SongSortKey.bitrate:
       byValue((s) => s.bitrate);
+    case SongSortKey.bpm:
+      // まだ分析していない曲は最後
+      list.sort((a, b) {
+        final x = data.bpmOf(a.id);
+        final y = data.bpmOf(b.id);
+        if (x == null && y == null) return _text(a.title, b.title);
+        if (x == null) return 1;
+        if (y == null) return -1;
+        final c = x.compareTo(y) * dir;
+        return c != 0 ? c : _text(a.title, b.title);
+      });
     case SongSortKey.duration:
       byValue((s) => s.durationMs);
     case SongSortKey.year:
@@ -152,6 +166,9 @@ String sortDetail(Song s, SongSortKey key) {
   switch (key) {
     case SongSortKey.bitrate:
       if (s.bitrateLabel.isNotEmpty) parts.add(s.bitrateLabel);
+    case SongSortKey.bpm:
+      final b = data.bpmOf(s.id);
+      parts.add(b == null ? 'BPM 未分析' : '${b.round()} BPM');
     case SongSortKey.playCount:
       parts.add('${data.playCount(s.id)}回');
     case SongSortKey.dateAdded:

@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melodia/beat.dart';
+import 'package:melodia/library_store.dart';
 import 'package:melodia/lyrics.dart';
 import 'package:melodia/models.dart';
 import 'package:melodia/song_sort.dart';
@@ -104,5 +108,28 @@ void main() {
     });
     expect(s.bitrate, 320000);
     expect(s.bitrateLabel, '320kbps');
+  });
+
+  test('ビートの強さ：区間内の位置で 0〜1 を返す', () {
+    final energy = Float64List.fromList([
+      for (var i = 0; i < 100; i++) i % 10 == 0 ? 1.0 : 0.1
+    ]);
+    final chunk = BeatChunk(30000, 10, energy, 128);
+    expect(chunk.levelAt(30000), closeTo(1.0, 0.001)); // 強い瞬間
+    expect(chunk.levelAt(30050), 0.0); // 弱いところは 0
+    expect(chunk.levelAt(10), 0.0); // 区間の外
+    expect(chunk.endMs, 31000);
+  });
+
+  test('並び替え：BPM（未分析は最後）', () {
+    final data = UserData.instance;
+    data.bpms
+      ..clear()
+      ..[1] = 128
+      ..[2] = 174;
+    final list = [song(3, 'c'), song(1, 'a'), song(2, 'b')];
+    expect(sortSongs(list, SongSortKey.bpm, true).map((s) => s.id), [2, 1, 3]);
+    expect(sortSongs(list, SongSortKey.bpm, false).map((s) => s.id), [1, 2, 3]);
+    data.bpms.clear();
   });
 }

@@ -37,6 +37,16 @@ class NativeLibrary {
   static Future<void> requestAllFilesAccess() =>
       _ch.invokeMethod('requestAllFilesAccess');
 
+  /// 曲の startMs から lengthMs ぶんの低音の強さと BPM を求める（端末内で計算）
+  static Future<Map<dynamic, dynamic>?> analyzeBeats(
+          {required int songId, required int startMs, int lengthMs = 30000}) =>
+      _ch.invokeMethod<Map<dynamic, dynamic>>('analyzeBeats',
+          {'songId': songId, 'startMs': startMs, 'lengthMs': lengthMs});
+
+  /// 端末から曲を削除（Android 11 以降はシステムの確認画面が出る）
+  static Future<bool> deleteSongs(List<int> ids) async =>
+      await _ch.invokeMethod<bool>('deleteSongs', {'ids': ids}) ?? false;
+
   static Future<void> clearArtworkCache() =>
       _ch.invokeMethod('clearArtworkCache');
 }
@@ -186,8 +196,18 @@ class LibraryStore extends ChangeNotifier {
     await load();
   }
 
+  /// 検索用に小文字にした「曲名 アーティスト アルバム」（27000曲でも速く探すため）
+  List<String> _searchKeys = [];
+  List<Album> _recentlyAdded = [];
+
   void _build(List<Song> list) {
-    songs = list..sort((a, b) => _cmp(a.title, b.title));
+    final keyed = [for (final s in list) (s.title.toLowerCase(), s)]
+      ..sort((a, b) => a.$1.compareTo(b.$1));
+    songs = [for (final k in keyed) k.$2];
+    _searchKeys = [
+      for (final s in songs)
+        '${s.title}\u0000${s.artist}\u0000${s.album}'.toLowerCase()
+    ];
     _byId
       ..clear()
       ..addEntries(songs.map((s) => MapEntry(s.id, s)));
@@ -234,25 +254,72 @@ class LibraryStore extends ChangeNotifier {
       if (s.genre.isEmpty) continue;
       genres.putIfAbsent(s.genre, () => []).add(s);
     }
+
+    _recentlyAdded = ([...albums]
+          ..sort((a, b) => b.latestAdded.compareTo(a.latestAdded)))
+        .take(20)
+        .toList();
+
+    // 端末から消えた曲の分析記録（BPM）を掃除
+    UserData.instance.purgeAnalysis(_byId.keys.toSet());
   }
 
   /// 最近追加したアルバム
-  List<Album> get recentlyAdded {
-    final list = [...albums]
-      ..sort((a, b) => b.latestAdded.compareTo(a.latestAdded));
-    return list.take(20).toList();
-  }
+  List<Album> get recentlyAdded => _recentlyAdded;
 
   List<Song> search(String q) {
     final query = q.trim().toLowerCase();
     if (query.isEmpty) return [];
-    return songs
-        .where((s) =>
-            s.title.toLowerCase().contains(query) ||
-            s.artist.toLowerCase().contains(query) ||
-            s.album.toLowerCase().contains(query))
-        .toList();
+    final result = <Song>[];
+    for (var i = 0; i < songs.length; i++) {
+      if (_searchKeys[i].contains(query)) result.add(songs[i]);
+    }
+    return result;
   }
+
+  /// 端末から曲を削除し、その曲の記録（BPM・再生回数・お気に入り・
+  /// プレイリスト内の項目など）も一緒に消す。消せたら true。
+  Future<bool> deleteSongs(List<Song> targets) async {
+    if (targets.isEmpty) return false;
+    final ids = targets.map((s) => s.id).toList();
+    final ok = await NativeLibrary.deleteSongs(ids);
+    if (!ok) return false;
+    final gone = ids.toSet();
+    final albumsBefore = {for (final s in targets) s.albumId: albumOf(s)};
+    _build(songs.where((s) => !gone.contains(s.id)).toList());
+    // 曲が1曲も残らなかったアルバムは、設定した画像も消す
+    for (final entry in albumsBefore.entries) {
+      final album = entry.value;
+      if (album != null && !_albumById.containsKey(entry.key)) {
+        await UserData.instance.removeCustomCover(album);
+      }
+    }
+    UserData.instance.forgetSongs(gone);
+    unawaited(_saveCache(_rawOf(songs)));
+    notifyListeners();
+    return true;
+  }
+
+  /// キャッシュ保存用に曲を元の形に戻す
+  static List<Map<String, dynamic>> _rawOf(List<Song> list) => [
+        for (final s in list)
+          {
+            'id': s.id,
+            'title': s.title,
+            'artist': s.artist,
+            'album': s.album,
+            'albumId': s.albumId,
+            'duration': s.durationMs,
+            'track': s.disc * 1000 + s.track,
+            'year': s.year,
+            'path': s.path,
+            'dateAdded': s.dateAdded,
+            'albumArtist': s.albumArtist,
+            'genre': s.genre,
+            'size': s.size,
+            'bitrate': s.bitrate,
+          }
+      ];
 
   static int _cmp(String a, String b) =>
       a.toLowerCase().compareTo(b.toLowerCase());
@@ -279,6 +346,13 @@ class UserData extends ChangeNotifier {
   /// 画像を設定・解除するたびに増える（画像の表示を更新する合図）
   final ValueNotifier<int> coverVersion = ValueNotifier(0);
 
+  /// 曲ごとの BPM（分析した曲だけ）
+  final Map<int, double> bpms = {};
+  Timer? _bpmSaveTimer;
+
+  /// 再生画面の背景の動き 0=オフ 1=控えめ 2=しっかり
+  int visualMode = 0;
+
   bool eqEnabled = false;
   String eqPreset = 'フラット';
   List<double> eqGains = [];
@@ -300,6 +374,9 @@ class UserData extends ChangeNotifier {
       cc.forEach((k, v) {
         if (File(v as String).existsSync()) customCovers[k as String] = v;
       });
+      final bp = jsonDecode(_prefs.getString('bpms') ?? '{}') as Map;
+      bp.forEach((k, v) => bpms[int.parse(k as String)] = (v as num).toDouble());
+      visualMode = _prefs.getInt('visualMode') ?? 0;
       eqEnabled = _prefs.getBool('eqEnabled') ?? false;
       eqPreset = _prefs.getString('eqPreset') ?? 'フラット';
       eqGains = (_prefs.getStringList('eqGains') ?? [])
@@ -394,6 +471,54 @@ class UserData extends ChangeNotifier {
     _prefs.setString('librarySort', key);
     _prefs.setBool('librarySortDesc', desc);
     notifyListeners();
+  }
+
+  // ----- BPM・背景の動き -----
+  double? bpmOf(int id) => bpms[id];
+
+  void setBpm(int id, double bpm) {
+    if (bpm <= 0 || bpms[id] == bpm) return;
+    bpms[id] = bpm;
+    // 書き込みはまとめて（数秒に1回）
+    _bpmSaveTimer?.cancel();
+    _bpmSaveTimer = Timer(const Duration(seconds: 5), _saveBpms);
+  }
+
+  void _saveBpms() {
+    _prefs.setString('bpms',
+        jsonEncode(bpms.map((k, v) => MapEntry(k.toString(), v))));
+  }
+
+  /// ライブラリに無い曲の BPM 記録を消す
+  void purgeAnalysis(Set<int> existing) {
+    if (bpms.isEmpty) return;
+    final before = bpms.length;
+    bpms.removeWhere((id, _) => !existing.contains(id));
+    if (bpms.length != before) _saveBpms();
+  }
+
+  void setVisualMode(int mode) {
+    visualMode = mode;
+    _prefs.setInt('visualMode', mode);
+    notifyListeners();
+  }
+
+  /// 削除した曲の記録をすべて消す
+  void forgetSongs(Set<int> ids) {
+    bpms.removeWhere((id, _) => ids.contains(id));
+    playCounts.removeWhere((id, _) => ids.contains(id));
+    favorites.removeWhere(ids.contains);
+    recent.removeWhere(ids.contains);
+    for (final p in playlists) {
+      p.songIds.removeWhere(ids.contains);
+    }
+    _saveBpms();
+    _prefs.setString('playCounts',
+        jsonEncode(playCounts.map((k, v) => MapEntry(k.toString(), v))));
+    _prefs.setStringList(
+        'favorites', favorites.map((e) => e.toString()).toList());
+    _prefs.setStringList('recent', recent.map((e) => e.toString()).toList());
+    _savePlaylists();
   }
 
   // ----- アルバム画像 -----

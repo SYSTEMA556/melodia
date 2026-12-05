@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../beat.dart';
 import '../library_store.dart';
 import '../lyrics.dart';
 import '../models.dart';
@@ -81,10 +83,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 backgroundColor: Colors.black,
                 body: Stack(
                   children: [
-                    Positioned.fill(child: BlurredArtwork(song: song)),
-                    Positioned.fill(
-                        child: Container(
-                            color: Colors.black.withValues(alpha: 0.32))),
+                    Positioned.fill(child: _BeatBackground(song: song)),
                     SafeArea(
                       child: Column(
                         children: [
@@ -333,6 +332,8 @@ class _ProgressBarState extends State<_ProgressBar> {
                         style: const TextStyle(
                             color: Colors.white60, fontSize: 12)),
                     const Spacer(),
+                    const _CenterInfo(),
+                    const Spacer(),
                     Text('-${formatDuration(remaining.isNegative ? Duration.zero : remaining)}',
                         style: const TextStyle(
                             color: Colors.white60, fontSize: 12)),
@@ -366,11 +367,16 @@ class _Controls extends StatelessWidget {
                     : Colors.white38),
             onPressed: pc.toggleShuffle,
           ),
-          IconButton(
-            iconSize: 50,
-            color: Colors.white,
-            icon: const Icon(Icons.fast_rewind_rounded),
-            onPressed: pc.previous,
+          GestureDetector(
+            onLongPressStart: (_) => pc.startScan(forward: false),
+            onLongPressEnd: (_) => pc.stopScan(),
+            onLongPressCancel: pc.stopScan,
+            child: IconButton(
+              iconSize: 50,
+              color: Colors.white,
+              icon: const Icon(Icons.fast_rewind_rounded),
+              onPressed: pc.previous,
+            ),
           ),
           StreamBuilder<PlayerState>(
             stream: pc.player.playerStateStream,
@@ -393,11 +399,16 @@ class _Controls extends StatelessWidget {
               );
             },
           ),
-          IconButton(
-            iconSize: 50,
-            color: Colors.white,
-            icon: const Icon(Icons.fast_forward_rounded),
-            onPressed: pc.next,
+          GestureDetector(
+            onLongPressStart: (_) => pc.startScan(forward: true),
+            onLongPressEnd: (_) => pc.stopScan(),
+            onLongPressCancel: pc.stopScan,
+            child: IconButton(
+              iconSize: 50,
+              color: Colors.white,
+              icon: const Icon(Icons.fast_forward_rounded),
+              onPressed: pc.next,
+            ),
           ),
           IconButton(
             iconSize: 34,
@@ -661,6 +672,128 @@ class QueuePanel extends StatelessWidget {
                     ),
             ),
           ],
+        );
+      },
+    );
+  }
+}
+
+
+// ------------------------------------------------------------
+// 背景：ジャケットのぼかし＋低音に合わせた明るさの変化
+// ------------------------------------------------------------
+
+class _BeatBackground extends StatefulWidget {
+  final Song song;
+  const _BeatBackground({required this.song});
+
+  @override
+  State<_BeatBackground> createState() => _BeatBackgroundState();
+}
+
+class _BeatBackgroundState extends State<_BeatBackground>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  late Widget _background;
+  double _level = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _background = RepaintBoundary(child: BlurredArtwork(song: widget.song));
+    _ticker = createTicker(_onTick)..start();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BeatBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.song.id != widget.song.id) {
+      _background = RepaintBoundary(child: BlurredArtwork(song: widget.song));
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  void _onTick(Duration _) {
+    final mode = UserData.instance.visualMode;
+    final player = PlayerController.instance.player;
+    double target = 0;
+    if (mode > 0 && player.playing) {
+      target = BeatEngine.instance.levelAt(player.position);
+    }
+    // 強くなる時はすぐ、弱くなる時はゆっくり（点滅ではなく「呼吸」に見せる）
+    final next = target > _level ? _level + (target - _level) * 0.6 : _level * 0.9;
+    if ((next - _level).abs() > 0.003 || (next == 0 && _level != 0)) {
+      setState(() => _level = next < 0.003 ? 0 : next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strength = UserData.instance.visualMode >= 2 ? 1.0 : 0.5;
+    final l = _level * strength;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // ぼかし画像は作り直さない（重いので）
+        _background,
+        // 低音が強いほど暗幕が薄くなる＝明るくなる
+        Container(
+            color: Colors.black.withValues(alpha: (0.32 - 0.2 * l).clamp(0.08, 0.32))),
+        // 画面の外側がふわっと光る
+        if (l > 0)
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  radius: 1.05,
+                  colors: [
+                    Colors.transparent,
+                    Colors.white.withValues(alpha: 0.22 * l),
+                  ],
+                  stops: const [0.55, 1.0],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 時間表示の真ん中：早送り中は倍率、それ以外は BPM
+class _CenterInfo extends StatelessWidget {
+  const _CenterInfo();
+
+  @override
+  Widget build(BuildContext context) {
+    final pc = PlayerController.instance;
+    return ValueListenableBuilder<int>(
+      valueListenable: pc.scanSpeed,
+      builder: (context, speed, _) {
+        if (speed != 0) {
+          return Text(
+            speed > 0 ? '▶▶ ×$speed' : '◀◀ ×${-speed}',
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w700),
+          );
+        }
+        return ListenableBuilder(
+          listenable: Listenable.merge([BeatEngine.instance, UserData.instance]),
+          builder: (context, _) {
+            final bpm = BeatEngine.instance.currentBpm;
+            if (UserData.instance.visualMode == 0 || bpm == null) {
+              return const SizedBox.shrink();
+            }
+            return Text('${bpm.round()} BPM',
+                style: const TextStyle(color: Colors.white60, fontSize: 12));
+          },
         );
       },
     );

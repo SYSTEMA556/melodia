@@ -29,6 +29,8 @@ import java.util.concurrent.Executors
 class MainActivity : AudioServiceActivity() {
     private val channelName = "melodia/library"
     private val permissionRequestCode = 4201
+    private val deleteRequestCode = 4301
+    private var pendingDeleteResult: MethodChannel.Result? = null
     private val worker = Executors.newFixedThreadPool(3)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermissionResult: MethodChannel.Result? = null
@@ -51,6 +53,23 @@ class MainActivity : AudioServiceActivity() {
                     "requestAllFilesAccess" -> {
                         requestAllFilesAccess()
                         result.success(null)
+                    }
+                    "analyzeBeats" -> {
+                        val songId = (call.argument<Number>("songId") ?: 0).toLong()
+                        val startMs = (call.argument<Number>("startMs") ?: 0).toLong()
+                        val lengthMs = (call.argument<Number>("lengthMs") ?: 30000).toLong()
+                        runInBackground(result) {
+                            BeatAnalyzer.analyze(
+                                this,
+                                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId),
+                                startMs,
+                                lengthMs
+                            )
+                        }
+                    }
+                    "deleteSongs" -> {
+                        val ids = (call.argument<List<Number>>("ids") ?: emptyList()).map { it.toLong() }
+                        deleteSongs(ids, result)
                     }
                     "clearArtworkCache" -> runInBackground(result) {
                         File(cacheDir, "art").deleteRecursively()
@@ -77,8 +96,14 @@ class MainActivity : AudioServiceActivity() {
     private fun audioPermissions(): Array<String> {
         return if (Build.VERSION.SDK_INT >= 33) {
             arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
-        } else {
+        } else if (Build.VERSION.SDK_INT >= 30) {
             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        } else {
+            // Android 10 以前は、曲の削除に書き込み権限が要る
+            arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
         }
     }
 
@@ -135,6 +160,55 @@ class MainActivity : AudioServiceActivity() {
             }
         } else {
             requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), permissionRequestCode + 1)
+        }
+    }
+
+    // ---------- 曲の削除 ----------
+
+    /**
+     * 端末から曲のファイルを消す。Android 11 以降は、システムの確認画面
+     * （「〇件の音声ファイルの削除を許可しますか？」）を出して、許可されたら消える。
+     * 結果は true（消した）/ false（やめた・失敗）。
+     */
+    private fun deleteSongs(ids: List<Long>, result: MethodChannel.Result) {
+        if (ids.isEmpty()) {
+            result.success(false)
+            return
+        }
+        val uris = ids.map {
+            ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it)
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val pending = MediaStore.createDeleteRequest(contentResolver, uris)
+                pendingDeleteResult?.success(false)
+                pendingDeleteResult = result
+                startIntentSenderForResult(pending.intentSender, deleteRequestCode, null, 0, 0, 0)
+            } catch (e: Exception) {
+                pendingDeleteResult = null
+                result.error("DELETE", e.message, null)
+            }
+            return
+        }
+        // Android 10 以前：直接消す
+        runInBackground(result) {
+            var all = true
+            for (uri in uris) {
+                try {
+                    if (contentResolver.delete(uri, null, null) <= 0) all = false
+                } catch (e: Exception) {
+                    all = false
+                }
+            }
+            all
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == deleteRequestCode) {
+            pendingDeleteResult?.success(resultCode == RESULT_OK)
+            pendingDeleteResult = null
         }
     }
 

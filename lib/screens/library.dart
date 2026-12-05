@@ -490,6 +490,26 @@ class AlbumDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 曲を削除するとアルバムの中身が変わるので、最新のものを使う
+    return ListenableBuilder(
+      listenable: LibraryStore.instance,
+      builder: (context, _) {
+        final current = LibraryStore.instance.albumById(album.id);
+        if (current == null) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: Center(
+              child: Text('このアルバムの曲はありません',
+                  style: TextStyle(color: subtleColor(context))),
+            ),
+          );
+        }
+        return _build(context, current);
+      },
+    );
+  }
+
+  Widget _build(BuildContext context, Album album) {
     final songs = album.songs;
     final multiDisc = songs.map((s) => s.disc).toSet().length > 1;
     final info = [

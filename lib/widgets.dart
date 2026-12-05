@@ -19,6 +19,9 @@ class AppNav {
 
   static NavigatorState? get _tab => tabKeys[currentTab.value].currentState;
 
+  /// 今のタブの画面の BuildContext（再生画面を閉じた後に使う）
+  static BuildContext? get tabContext => _tab?.context;
+
   static void push(BuildContext context, Widget page) {
     Navigator.of(context).push(CupertinoPageRoute(builder: (_) => page));
   }
@@ -571,6 +574,20 @@ Future<void> showSongMenu(BuildContext context, Song song,
                   onTap: () => open(ArtistPageLink.build(artist)),
                 ),
               ListTile(
+                leading: const Icon(Icons.delete_outline_rounded,
+                    color: Colors.redAccent),
+                title: const Text('端末から削除…',
+                    style: TextStyle(color: Colors.redAccent)),
+                onTap: () {
+                  close();
+                  if (fromNowPlaying) Navigator.of(context).pop();
+                  confirmAndDelete(
+                      fromNowPlaying ? AppNav.tabContext ?? context : context,
+                      [song],
+                      '「${song.title}」');
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.info_outline_rounded),
                 title: Text([
                   '再生回数 ${data.playCount(song.id)}回',
@@ -655,11 +672,61 @@ Future<void> showAlbumMenu(BuildContext context, Album album) {
                   UserData.instance.removeCustomCover(album);
                 },
               ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline_rounded,
+                  color: Colors.redAccent),
+              title: const Text('アルバムを端末から削除…',
+                  style: TextStyle(color: Colors.redAccent)),
+              onTap: () {
+                close();
+                confirmAndDelete(context, [...album.songs],
+                    'アルバム「${album.title}」の${album.songs.length}曲');
+              },
+            ),
           ],
         ),
       );
     },
   );
+}
+
+/// 確認してから端末の曲ファイルを削除する。
+/// 削除すると、その曲の BPM・再生回数・お気に入り・プレイリスト内の項目も消える。
+Future<bool> confirmAndDelete(
+    BuildContext context, List<Song> songs, String label) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    useRootNavigator: true,
+    builder: (d) => AlertDialog(
+      title: const Text('端末から削除しますか？'),
+      content: Text('$labelを、スマホのストレージから完全に削除します。\n'
+          '元に戻すことはできません。'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.of(d).pop(false),
+            child: const Text('キャンセル')),
+        TextButton(
+            onPressed: () => Navigator.of(d).pop(true),
+            child: const Text('削除',
+                style: TextStyle(
+                    color: Colors.redAccent, fontWeight: FontWeight.w700))),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  try {
+    // この後、Android の確認画面が出る（そこで「許可」を押すと削除される）
+    final deleted = await LibraryStore.instance.deleteSongs(songs);
+    if (deleted) {
+      await PlayerController.instance
+          .removeDeleted(songs.map((s) => s.id).toSet());
+      if (context.mounted) _toast(context, '${songs.length}曲を削除しました');
+    }
+    return deleted;
+  } catch (e) {
+    if (context.mounted) _toast(context, '削除できませんでした：$e');
+    return false;
+  }
 }
 
 /// 写真を選んでアルバムの画像にする

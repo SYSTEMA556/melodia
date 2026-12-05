@@ -84,6 +84,41 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ? null
                 : () => NativeLibrary.requestAllFilesAccess(),
           ),
+          _header('再生画面'),
+          ListenableBuilder(
+            listenable: UserData.instance,
+            builder: (context, _) => Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('背景の動き', style: TextStyle(fontSize: 16)),
+                  const SizedBox(height: 4),
+                  Text(
+                    '低音（キックやベース）に合わせて背景がふわっと明るくなります。'
+                    '曲は30秒ずつスマホの中だけで分析します（マイク・通信は使いません）。'
+                    'オンにすると BPM も表示され、ライブラリを BPM で並べられるようになります。',
+                    style: TextStyle(fontSize: 12, color: subtleColor(context)),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 0, label: Text('オフ')),
+                        ButtonSegment(value: 1, label: Text('控えめ')),
+                        ButtonSegment(value: 2, label: Text('しっかり')),
+                      ],
+                      selected: {UserData.instance.visualMode},
+                      onSelectionChanged: (v) =>
+                          UserData.instance.setVisualMode(v.first),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ),
           _header('サウンド'),
           ListTile(
             leading: const Icon(Icons.equalizer_rounded),
