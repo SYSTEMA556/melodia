@@ -5,67 +5,139 @@ import '../models.dart';
 import '../player.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'library.dart';
 
 class PlaylistsScreen extends StatelessWidget {
   const PlaylistsScreen({super.key});
+
+  Future<void> _create(BuildContext context) async {
+    final name =
+        await askText(context, title: '新規プレイリスト', hint: 'プレイリスト名');
+    if (name == null || name.trim().isEmpty) return;
+    final p = UserData.instance.createPlaylist(name.trim());
+    if (context.mounted) {
+      AppNav.push(context, PlaylistDetailScreen(playlist: p));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final data = UserData.instance;
     final store = LibraryStore.instance;
+    List<Song> ids(Iterable<int> list) =>
+        list.map(store.songById).whereType<Song>().toList();
+
+    // 自動でできるプレイリスト
+    final smart = <(IconData, Color, String, List<Song> Function(), bool)>[
+      (
+        Icons.star_rounded,
+        const Color(0xFFFFB300),
+        'お気に入り',
+        () => store.songs.where((s) => data.isFavorite(s.id)).toList(),
+        false
+      ),
+      (
+        Icons.trending_up_rounded,
+        accent,
+        'よく聴く曲',
+        () => ids(data.mostPlayed),
+        true
+      ),
+      (
+        Icons.history_rounded,
+        const Color(0xFF5E5CE6),
+        '最近再生した曲',
+        () => ids(data.recent),
+        false
+      ),
+      (
+        Icons.new_releases_rounded,
+        const Color(0xFF30B0C7),
+        '最近追加した曲',
+        () => ([...store.songs]
+              ..sort((a, b) => b.dateAdded.compareTo(a.dateAdded)))
+            .take(100)
+            .toList(),
+        false
+      ),
+    ];
+
     return Scaffold(
-      appBar: AppBar(title: const Text('プレイリスト')),
-      body: ListenableBuilder(
-        listenable: data,
-        builder: (context, _) => ListView(
-          children: [
-            ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              leading: Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(6),
+      body: SafeArea(
+        bottom: false,
+        child: ListenableBuilder(
+          listenable: data,
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              LargeTitle('プレイリスト',
+                  trailing: IconButton(
+                    icon: const Icon(Icons.add_rounded, color: accent),
+                    tooltip: '新規プレイリスト',
+                    onPressed: () => _create(context),
+                  )),
+              const SectionTitle('自動プレイリスト'),
+              for (final (icon, color, title, songs, count) in smart)
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                  leading: Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [color, color.withValues(alpha: 0.6)],
+                      ),
+                    ),
+                    child: Icon(icon, color: Colors.white, size: 30),
+                  ),
+                  title: Text(title, style: const TextStyle(fontSize: 17)),
+                  subtitle: Text('${songs().length}曲',
+                      style: TextStyle(color: subtleColor(context))),
+                  trailing: Icon(Icons.chevron_right_rounded,
+                      color: subtleColor(context)),
+                  onTap: () => AppNav.push(
+                      context,
+                      SongListScreen(
+                          title: title, songs: songs, showPlayCount: count)),
                 ),
-                child: const Icon(Icons.add_rounded, color: accent, size: 30),
-              ),
-              title: const Text('新規プレイリスト…',
-                  style: TextStyle(color: accent, fontSize: 17)),
-              onTap: () async {
-                final name = await askText(context,
-                    title: '新規プレイリスト', hint: 'プレイリスト名');
-                if (name == null || name.trim().isEmpty) return;
-                final p = data.createPlaylist(name.trim());
-                if (context.mounted) {
-                  AppNav.push(context, PlaylistDetailScreen(playlist: p));
-                }
-              },
-            ),
-            const Divider(indent: 96),
-            for (final p in data.playlists) ...[
+              const SectionTitle('マイプレイリスト'),
               ListTile(
                 contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-                leading: PlaylistArtwork(
-                  songs: p.songIds
-                      .map(store.songById)
-                      .whereType<Song>()
-                      .toList(),
-                  size: 56,
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                leading: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child:
+                      const Icon(Icons.add_rounded, color: accent, size: 30),
                 ),
-                title: Text(p.name, style: const TextStyle(fontSize: 17)),
-                subtitle: Text('${p.songIds.length}曲',
-                    style: TextStyle(color: subtleColor(context))),
-                trailing: Icon(Icons.chevron_right_rounded,
-                    color: subtleColor(context)),
-                onTap: () =>
-                    AppNav.push(context, PlaylistDetailScreen(playlist: p)),
+                title: const Text('新規プレイリスト…',
+                    style: TextStyle(color: accent, fontSize: 17)),
+                onTap: () => _create(context),
               ),
-              const Divider(indent: 96),
+              for (final p in data.playlists)
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                  leading: PlaylistArtwork(songs: ids(p.songIds), size: 56),
+                  title: Text(p.name, style: const TextStyle(fontSize: 17)),
+                  subtitle: Text('${p.songIds.length}曲',
+                      style: TextStyle(color: subtleColor(context))),
+                  trailing: Icon(Icons.chevron_right_rounded,
+                      color: subtleColor(context)),
+                  onTap: () =>
+                      AppNav.push(context, PlaylistDetailScreen(playlist: p)),
+                ),
             ],
-          ],
+          ),
         ),
       ),
     );

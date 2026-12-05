@@ -245,18 +245,22 @@ class PlayerController extends ChangeNotifier {
 }
 
 /// 曲 → 通知や車の画面に出す情報
-MediaItem mediaItemOf(Song s, {String? id}) => MediaItem(
-      id: id ?? '${s.id}',
-      title: s.title,
-      artist: s.artist,
-      album: s.album,
-      genre: s.genre.isEmpty ? null : s.genre,
-      duration: s.duration,
-      artUri: s.uri,
-      playable: true,
-      // ジャケットは音楽ファイルから端末に読み出してもらう
-      extras: const {'loadThumbnailUri': 'true'},
-    );
+MediaItem mediaItemOf(Song s, {String? id}) {
+  // 自分で設定したアルバム画像があればそれを使う
+  final custom = UserData.instance.customCoverForSong(s);
+  return MediaItem(
+    id: id ?? '${s.id}',
+    title: s.title,
+    artist: s.artist,
+    album: s.album,
+    genre: s.genre.isEmpty ? null : s.genre,
+    duration: s.duration,
+    artUri: custom != null ? Uri.file(custom) : s.uri,
+    playable: true,
+    // それ以外は、ジャケットを音楽ファイルから端末に読み出してもらう
+    extras: custom != null ? null : const {'loadThumbnailUri': 'true'},
+  );
+}
 
 // ============================================================
 // 通知・ロック画面・Bluetooth・Android Auto からの操作を受ける係
@@ -280,6 +284,14 @@ class MelodiaAudioHandler extends BaseAudioHandler with SeekHandler {
       final tag = state.currentSource?.tag;
       if (tag is MediaItem) mediaItem.add(tag);
       _broadcast();
+    });
+    // アルバム画像を設定したら、再生中の曲の画像（通知・車）も差し替える
+    UserData.instance.coverVersion.addListener(() {
+      final s = pc.current;
+      final item = mediaItem.value;
+      if (s != null && item != null) {
+        mediaItem.add(mediaItemOf(s, id: item.id).copyWith(duration: item.duration));
+      }
     });
     // 再生時間が後から分かったら反映する
     _player.durationStream.listen((d) {

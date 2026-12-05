@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melodia/lyrics.dart';
 import 'package:melodia/models.dart';
+import 'package:melodia/song_sort.dart';
 
 void main() {
   test('時間の表示', () {
@@ -51,5 +52,57 @@ void main() {
     expect(s.disc, 2);
     expect(s.track, 5);
     expect(s.uri.toString(), 'content://media/external/audio/media/10');
+  });
+
+  Song song(int id, String title,
+          {int bitrate = 0, int added = 0, int albumId = 1, int track = 0}) =>
+      Song(
+        id: id,
+        title: title,
+        artist: 'A',
+        album: 'X',
+        albumArtist: '',
+        genre: '',
+        path: '/m/$title.mp3',
+        albumId: albumId,
+        durationMs: 1000,
+        track: track,
+        disc: 0,
+        year: 0,
+        dateAdded: added,
+        bitrate: bitrate,
+      );
+
+  test('並び替え：ビットレート', () {
+    final list = [song(1, 'b', bitrate: 128000), song(2, 'a', bitrate: 320000)];
+    expect(sortSongs(list, SongSortKey.bitrate, true).map((s) => s.id),
+        [2, 1]);
+    expect(sortSongs(list, SongSortKey.bitrate, false).map((s) => s.id),
+        [1, 2]);
+  });
+
+  test('並び替え：アルバム追加日はアルバム内の曲順を保つ', () {
+    final list = [
+      song(1, 'z', added: 10, albumId: 1, track: 2),
+      song(2, 'y', added: 10, albumId: 1, track: 1),
+      song(3, 'x', added: 50, albumId: 2, track: 1),
+    ];
+    // LibraryStore に読み込んでいないので、曲の追加日で代用される
+    final desc = sortSongs(list, SongSortKey.albumAdded, true);
+    expect(desc.map((s) => s.id), [3, 2, 1]);
+    final asc = sortSongs(list, SongSortKey.albumAdded, false);
+    expect(asc.map((s) => s.id), [2, 1, 3]);
+  });
+
+  test('ビットレートの推定', () {
+    final s = Song.fromMap({
+      'id': 1,
+      'title': 't',
+      'duration': 240000,
+      'size': 9600000,
+      'path': '/a/t.mp3',
+    });
+    expect(s.bitrate, 320000);
+    expect(s.bitrateLabel, '320kbps');
   });
 }

@@ -3,86 +3,392 @@ import 'package:flutter/material.dart';
 import '../library_store.dart';
 import '../models.dart';
 import '../player.dart';
+import '../song_sort.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'playlists.dart';
+import 'missing_covers.dart';
 import 'settings.dart';
 
 // ------------------------------------------------------------
-// ライブラリのトップ
+// ライブラリのトップ：全曲を好きな順に並べて表示
 // ------------------------------------------------------------
 
-class LibraryScreen extends StatelessWidget {
+class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
 
   @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  final data = UserData.instance;
+  final store = LibraryStore.instance;
+  late SongSortKey key = SongSortKey.fromName(data.librarySort);
+  late bool desc = data.librarySortDesc;
+  List<Song> sorted = [];
+  List<Song>? _source;
+
+  @override
+  void initState() {
+    super.initState();
+    _resort();
+    store.addListener(_onLibrary);
+  }
+
+  @override
+  void dispose() {
+    store.removeListener(_onLibrary);
+    super.dispose();
+  }
+
+  void _onLibrary() {
+    if (!identical(_source, store.songs)) setState(_resort);
+  }
+
+  /// 並べ直す。再生回数などは聴いている最中に変わるので、
+  /// 毎回並べ直すとリストが動いてしまう → 並び順を変えた時と引っぱって更新した時だけ
+  void _resort() {
+    _source = store.songs;
+    sorted = sortSongs(store.songs, key, desc);
+  }
+
+  void _setSort(SongSortKey k, bool d) {
+    setState(() {
+      key = k;
+      desc = d;
+      _resort();
+    });
+    data.saveLibrarySort(k.name, d);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final store = LibraryStore.instance;
-    final data = UserData.instance;
-    final items = <(IconData, String, Widget Function())>[
-      (Icons.queue_music_rounded, 'プレイリスト', () => const PlaylistsScreen()),
-      (Icons.mic_external_on_rounded, 'アーティスト', () => const ArtistsScreen()),
-      (Icons.album_rounded, 'アルバム', () => const AlbumsScreen()),
-      (Icons.music_note_rounded, '曲', () => const SongsScreen()),
-      (Icons.category_rounded, 'ジャンル', () => const GenresScreen()),
-      (Icons.star_rounded, 'お気に入り', favoritesScreen),
-      (
-        Icons.trending_up_rounded,
-        'よく聴く曲',
-        () => SongListScreen(
-              title: 'よく聴く曲',
-              songs: () => data.mostPlayed
-                  .map(store.songById)
-                  .whereType<Song>()
-                  .toList(),
-              showPlayCount: true,
-            )
-      ),
-      (
-        Icons.history_rounded,
-        '最近再生した曲',
-        () => SongListScreen(
-              title: '最近再生した曲',
-              songs: () =>
-                  data.recent.map(store.songById).whereType<Song>().toList(),
-            )
-      ),
-    ];
-    final recent = store.recentlyAdded;
+    final rows = _buildRows();
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: LargeTitle('ライブラリ',
-                  trailing: IconButton(
-                    icon: const Icon(Icons.settings_rounded, color: accent),
-                    onPressed: () =>
-                        AppNav.push(context, const SettingsScreen()),
-                  )),
+        child: RefreshIndicator(
+          color: accent,
+          onRefresh: () async => setState(_resort),
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: LargeTitle('ライブラリ',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.sort_rounded, color: accent),
+                          tooltip: '並び替え',
+                          onPressed: _openSortSheet,
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.settings_rounded,
+                              color: accent),
+                          onPressed: () =>
+                              AppNav.push(context, const SettingsScreen()),
+                        ),
+                      ],
+                    )),
+              ),
+              SliverToBoxAdapter(child: _categoryChips()),
+              SliverToBoxAdapter(child: _sortBar()),
+              SliverToBoxAdapter(child: PlayShuffleButtons(songs: sorted)),
+              SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (context, i) => rows[i](context),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 曲の行と、アルバム／フォルダの見出し行を並べる
+  List<Widget Function(BuildContext)> _buildRows() {
+    final rows = <Widget Function(BuildContext)>[];
+    String? lastGroup;
+    for (var i = 0; i < sorted.length; i++) {
+      final song = sorted[i];
+      final index = i;
+      if (key.grouped) {
+        final g = groupKey(song, key);
+        if (g != lastGroup) {
+          lastGroup = g;
+          rows.add((context) => _groupHeader(context, song));
+        }
+      }
+      rows.add((context) => SongTile(
+            song: song,
+            subtitle: sortDetail(song, key),
+            onTap: () =>
+                PlayerController.instance.playSongs(sorted, index: index),
+          ));
+    }
+    return rows;
+  }
+
+  Widget _groupHeader(BuildContext context, Song song) {
+    if (key == SongSortKey.folder) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+        child: Row(
+          children: [
+            const Icon(Icons.folder_rounded, color: accent, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(song.folderName,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(song.folder,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          TextStyle(fontSize: 11, color: subtleColor(context))),
+                ],
+              ),
             ),
-            SliverList.separated(
-              itemCount: items.length,
-              separatorBuilder: (_, __) =>
-                  const Divider(indent: 60, endIndent: 0),
-              itemBuilder: (context, i) {
-                final (icon, label, page) = items[i];
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  leading: Icon(icon, color: accent, size: 26),
-                  title: Text(label, style: const TextStyle(fontSize: 19)),
-                  trailing: Icon(Icons.chevron_right_rounded,
-                      color: subtleColor(context)),
-                  onTap: () => AppNav.push(context, page()),
-                );
-              },
-            ),
-            const SliverToBoxAdapter(child: SectionTitle('最近追加した項目')),
-            _albumGrid(context, recent),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
         ),
+      );
+    }
+    final album = store.albumOf(song);
+    final added = album == null || album.latestAdded <= 0
+        ? ''
+        : (() {
+            final d =
+                DateTime.fromMillisecondsSinceEpoch(album.latestAdded * 1000);
+            return '${d.year}/${d.month}/${d.day} 追加';
+          })();
+    return InkWell(
+      onTap: album == null
+          ? null
+          : () => AppNav.push(context, AlbumDetailScreen(album: album)),
+      onLongPress: album == null ? null : () => showAlbumMenu(context, album),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 18, 20, 4),
+        child: Row(
+          children: [
+            if (album != null)
+              ArtworkView(album: album, size: 44, radius: 5, resolution: 160),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(song.album,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(
+                      [
+                        song.displayAlbumArtist,
+                        if (key == SongSortKey.albumAdded && added.isNotEmpty)
+                          added,
+                      ].join(' ・ '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          TextStyle(fontSize: 12, color: subtleColor(context))),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: subtleColor(context)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryChips() {
+    final items = <(IconData, String, Widget Function())>[
+      (Icons.mic_external_on_rounded, 'アーティスト', () => const ArtistsScreen()),
+      (Icons.album_rounded, 'アルバム', () => const AlbumsScreen()),
+      (Icons.folder_rounded, 'フォルダ', () => const FoldersScreen()),
+      (Icons.category_rounded, 'ジャンル', () => const GenresScreen()),
+      (Icons.star_rounded, 'お気に入り', favoritesScreen),
+    ];
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        children: [
+          for (final (icon, label, page) in items)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: ActionChip(
+                avatar: Icon(icon, size: 18, color: accent),
+                label: Text(label),
+                onPressed: () => AppNav.push(context, page()),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sortBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: _openSortSheet,
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(
+                      text: '${sorted.length}曲 ・ ',
+                      style: TextStyle(color: subtleColor(context))),
+                  TextSpan(
+                      text: '${key.label}（${key.directionLabel(desc)}）',
+                      style: const TextStyle(
+                          color: accent, fontWeight: FontWeight.w600)),
+                ]),
+                style: const TextStyle(fontSize: 14),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: '向きを反対に',
+            icon: AnimatedRotation(
+              turns: desc ? 0.5 : 0,
+              duration: const Duration(milliseconds: 250),
+              child: const Icon(Icons.arrow_upward_rounded, color: accent),
+            ),
+            onPressed: () => _setSort(key, !desc),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openSortSheet() {
+    showModalBottomSheet(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(sheet).size.height * 0.8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('並び替え',
+                        style: TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<bool>(
+                      segments: [
+                        ButtonSegment(
+                            value: false,
+                            icon: const Icon(Icons.arrow_upward_rounded),
+                            label: Text(key.directionLabel(false))),
+                        ButtonSegment(
+                            value: true,
+                            icon: const Icon(Icons.arrow_downward_rounded),
+                            label: Text(key.directionLabel(true))),
+                      ],
+                      selected: {desc},
+                      onSelectionChanged: (v) {
+                        _setSort(key, v.first);
+                        setSheet(() {});
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final k in SongSortKey.values)
+                        ListTile(
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 20),
+                          title: Text(k.label),
+                          subtitle: k.grouped
+                              ? const Text('アルバム・フォルダごとにまとめて表示')
+                              : null,
+                          trailing: k == key
+                              ? const Icon(Icons.check_rounded, color: accent)
+                              : null,
+                          onTap: () {
+                            // 違う項目を選んだら、その項目の自然な向きにする
+                            _setSort(k, k == key ? desc : k.defaultDesc);
+                            setSheet(() {});
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// フォルダ一覧
+class FoldersScreen extends StatelessWidget {
+  const FoldersScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final map = <String, List<Song>>{};
+    for (final s in LibraryStore.instance.songs) {
+      map.putIfAbsent(s.folder, () => []).add(s);
+    }
+    final folders = map.keys.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return Scaffold(
+      appBar: AppBar(title: const Text('フォルダ')),
+      body: ListView.separated(
+        itemCount: folders.length,
+        separatorBuilder: (_, __) => const Divider(indent: 60),
+        itemBuilder: (context, i) {
+          final f = folders[i];
+          final songs = map[f]!;
+          final name = songs.first.folderName;
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            leading: const Icon(Icons.folder_rounded, color: accent, size: 28),
+            title: Text(name.isEmpty ? '/' : name),
+            subtitle: Text('${songs.length}曲 ・ $f',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: subtleColor(context), fontSize: 12)),
+            trailing:
+                Icon(Icons.chevron_right_rounded, color: subtleColor(context)),
+            onTap: () => AppNav.push(
+                context,
+                SongListScreen(
+                  title: name,
+                  songs: () => sortSongs(songs, SongSortKey.folder, false),
+                )),
+          );
+        },
       ),
     );
   }
@@ -148,6 +454,12 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
       appBar: AppBar(
         title: const Text('アルバム'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.add_photo_alternate_rounded),
+            tooltip: '画像のないアルバム',
+            onPressed: () =>
+                AppNav.push(context, const MissingCoversScreen()),
+          ),
           PopupMenuButton<AlbumSort>(
             icon: const Icon(Icons.sort_rounded),
             initialValue: sort,
@@ -186,10 +498,7 @@ class AlbumDetailScreen extends StatelessWidget {
     ].join(' ・ ');
     final children = <Widget>[
       const SizedBox(height: 8),
-      Center(
-        child: ArtworkView(
-            album: album, size: 250, radius: 10, shadow: true, resolution: 800),
-      ),
+      Center(child: EditableAlbumArt(album: album, size: 250)),
       const SizedBox(height: 18),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -345,51 +654,6 @@ class ArtistDetailScreen extends StatelessWidget {
 // 曲・ジャンル・汎用リスト
 // ------------------------------------------------------------
 
-enum SongSort { title, artist, added }
-
-class SongsScreen extends StatefulWidget {
-  const SongsScreen({super.key});
-
-  @override
-  State<SongsScreen> createState() => _SongsScreenState();
-}
-
-class _SongsScreenState extends State<SongsScreen> {
-  SongSort sort = SongSort.title;
-
-  @override
-  Widget build(BuildContext context) {
-    final songs = [...LibraryStore.instance.songs];
-    switch (sort) {
-      case SongSort.title:
-        break;
-      case SongSort.artist:
-        songs.sort((a, b) =>
-            a.artist.toLowerCase().compareTo(b.artist.toLowerCase()));
-      case SongSort.added:
-        songs.sort((a, b) => b.dateAdded.compareTo(a.dateAdded));
-    }
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('曲'),
-        actions: [
-          PopupMenuButton<SongSort>(
-            icon: const Icon(Icons.sort_rounded),
-            initialValue: sort,
-            onSelected: (v) => setState(() => sort = v),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: SongSort.title, child: Text('タイトル順')),
-              PopupMenuItem(value: SongSort.artist, child: Text('アーティスト順')),
-              PopupMenuItem(value: SongSort.added, child: Text('追加日順')),
-            ],
-          ),
-        ],
-      ),
-      body: _SongList(songs: songs),
-    );
-  }
-}
-
 class _SongList extends StatelessWidget {
   final List<Song> songs;
   final bool showPlayCount;
@@ -482,6 +746,99 @@ class GenresScreen extends StatelessWidget {
                 );
               },
             ),
+    );
+  }
+}
+
+
+/// アルバムの大きなジャケット。タップで画像を設定できる。
+/// 画像が無いアルバムには「画像を追加」の印を出す。
+class EditableAlbumArt extends StatelessWidget {
+  final Album album;
+  final double size;
+  const EditableAlbumArt({super.key, required this.album, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final data = UserData.instance;
+    return ValueListenableBuilder<int>(
+      valueListenable: data.coverVersion,
+      builder: (context, _, __) {
+        final custom = data.customCoverForAlbum(album);
+        return FutureBuilder<String?>(
+          future: ArtworkCache.forAlbum(album, size: 800),
+          initialData: ArtworkCache.peekAlbum(album, size: 800),
+          builder: (context, snap) {
+            final hasArt = custom != null || snap.data != null;
+            return GestureDetector(
+              onTap: () => _menu(context, custom != null),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  ArtworkView(
+                      album: album,
+                      size: size,
+                      radius: 10,
+                      shadow: true,
+                      resolution: 800),
+                  if (!hasArt &&
+                      snap.connectionState == ConnectionState.done)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.add_photo_alternate_rounded,
+                              color: Colors.white, size: 20),
+                          SizedBox(width: 6),
+                          Text('画像を追加',
+                              style: TextStyle(color: Colors.white)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _menu(BuildContext context, bool hasCustom) {
+    showModalBottomSheet(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: Text(hasCustom ? '画像を変更…' : '写真から画像を選ぶ…'),
+              onTap: () {
+                Navigator.of(sheet).pop();
+                pickAlbumCover(context, album);
+              },
+            ),
+            if (hasCustom)
+              ListTile(
+                leading: const Icon(Icons.hide_image_rounded),
+                title: const Text('設定した画像を外す'),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  UserData.instance.removeCustomCover(album);
+                },
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

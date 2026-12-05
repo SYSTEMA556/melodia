@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
 
 import 'library_store.dart';
@@ -52,16 +53,33 @@ class ArtworkView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Future<String?> future = album != null
-        ? ArtworkCache.forAlbum(album!, size: resolution)
+    return ValueListenableBuilder<int>(
+      valueListenable: UserData.instance.coverVersion,
+      builder: (context, _, __) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
+    final data = UserData.instance;
+    // 自分で設定した画像があればそれを優先
+    final String? custom = album != null
+        ? data.customCoverForAlbum(album!)
         : song != null
-            ? ArtworkCache.forSong(song!, size: resolution)
-            : Future.value(null);
-    final String? initial = album != null
-        ? ArtworkCache.peekAlbum(album!, size: resolution)
-        : song != null
-            ? ArtworkCache.peekSong(song!, size: resolution)
+            ? data.customCoverForSong(song!)
             : null;
+    final Future<String?> future = custom != null
+        ? Future.value(custom)
+        : album != null
+            ? ArtworkCache.forAlbum(album!, size: resolution)
+            : song != null
+                ? ArtworkCache.forSong(song!, size: resolution)
+                : Future.value(null);
+    final String? initial = custom ??
+        (album != null
+            ? ArtworkCache.peekAlbum(album!, size: resolution)
+            : song != null
+                ? ArtworkCache.peekSong(song!, size: resolution)
+                : null);
     return Container(
       width: size,
       height: size,
@@ -91,6 +109,8 @@ class ArtworkView extends StatelessWidget {
               height: size,
               fit: BoxFit.cover,
               gaplessPlayback: true,
+              // 大きな画像でもメモリを食いすぎないよう縮めて読む
+              cacheWidth: custom != null ? resolution : null,
               errorBuilder: (_, __, ___) => _Placeholder(size: size),
             );
           },
@@ -134,9 +154,22 @@ class BlurredArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = song;
+    return ValueListenableBuilder<int>(
+      valueListenable: UserData.instance.coverVersion,
+      builder: (context, _, __) => _build(s),
+    );
+  }
+
+  Widget _build(Song? s) {
+    final custom = s == null ? null : UserData.instance.customCoverForSong(s);
     return FutureBuilder<String?>(
-      future: s == null ? Future.value(null) : ArtworkCache.forSong(s, size: 300),
-      initialData: s == null ? null : ArtworkCache.peekSong(s, size: 300),
+      future: custom != null
+          ? Future.value(custom)
+          : s == null
+              ? Future.value(null)
+              : ArtworkCache.forSong(s, size: 300),
+      initialData:
+          custom ?? (s == null ? null : ArtworkCache.peekSong(s, size: 300)),
       builder: (context, snap) {
         final path = snap.data;
         return AnimatedSwitcher(
@@ -159,7 +192,9 @@ class BlurredArtwork extends StatelessWidget {
                     child: Transform.scale(
                       scale: 1.6,
                       child: Image.file(File(path),
-                          fit: BoxFit.cover, gaplessPlayback: true),
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          cacheWidth: 300),
                     ),
                   ),
                 ),
@@ -537,8 +572,11 @@ Future<void> showSongMenu(BuildContext context, Song song,
                 ),
               ListTile(
                 leading: const Icon(Icons.info_outline_rounded),
-                title: Text(
-                    '再生回数 ${data.playCount(song.id)}回 ・ ${formatDuration(song.duration)}'),
+                title: Text([
+                  '再生回数 ${data.playCount(song.id)}回',
+                  formatDuration(song.duration),
+                  if (song.bitrateLabel.isNotEmpty) song.bitrateLabel,
+                ].join(' ・ ')),
                 enabled: false,
               ),
             ],
@@ -600,11 +638,45 @@ Future<void> showAlbumMenu(BuildContext context, Album album) {
                 showAddToPlaylist(context, album.songs);
               },
             ),
+            ListTile(
+              leading: const Icon(Icons.image_rounded),
+              title: const Text('アルバムの画像を設定…'),
+              onTap: () {
+                close();
+                pickAlbumCover(context, album);
+              },
+            ),
+            if (UserData.instance.customCoverForAlbum(album) != null)
+              ListTile(
+                leading: const Icon(Icons.hide_image_rounded),
+                title: const Text('設定した画像を外す'),
+                onTap: () {
+                  close();
+                  UserData.instance.removeCustomCover(album);
+                },
+              ),
           ],
         ),
       );
     },
   );
+}
+
+/// 写真を選んでアルバムの画像にする
+Future<void> pickAlbumCover(BuildContext context, Album album) async {
+  try {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1200,
+      maxHeight: 1200,
+      imageQuality: 92,
+    );
+    if (picked == null) return;
+    await UserData.instance.setCustomCover(album, picked.path);
+    if (context.mounted) _toast(context, '「${album.title}」の画像を設定しました');
+  } catch (e) {
+    if (context.mounted) _toast(context, '画像を設定できませんでした：$e');
+  }
 }
 
 Future<void> showAddToPlaylist(BuildContext context, List<Song> songs) {

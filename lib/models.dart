@@ -19,6 +19,12 @@ class Song {
   final int year;
   final int dateAdded;
 
+  /// ビットレート（bps）。Android 10 以前では取れず 0
+  final int bitrate;
+
+  /// ファイルサイズ（バイト）
+  final int size;
+
   const Song({
     required this.id,
     required this.title,
@@ -33,6 +39,8 @@ class Song {
     required this.disc,
     required this.year,
     required this.dateAdded,
+    this.bitrate = 0,
+    this.size = 0,
   });
 
   factory Song.fromMap(Map<dynamic, dynamic> m) {
@@ -63,6 +71,13 @@ class Song {
       disc: rawTrack ~/ 1000,
       year: n('year'),
       dateAdded: n('dateAdded'),
+      // 端末が教えてくれない時は「サイズ÷長さ」でおおよその値を出す
+      bitrate: n('bitrate') > 0
+          ? n('bitrate')
+          : (n('size') > 0 && n('duration') > 0
+              ? n('size') * 8000 ~/ n('duration')
+              : 0),
+      size: n('size'),
     );
   }
 
@@ -73,6 +88,39 @@ class Song {
       albumArtist.isNotEmpty ? albumArtist : artist;
 
   Duration get duration => Duration(milliseconds: durationMs);
+
+  /// 曲が入っているフォルダ
+  String get folder {
+    final i = path.lastIndexOf('/');
+    return i > 0 ? path.substring(0, i) : '';
+  }
+
+  String get folderName {
+    final f = folder;
+    final i = f.lastIndexOf('/');
+    return i >= 0 ? f.substring(i + 1) : f;
+  }
+
+  String get fileName {
+    final i = path.lastIndexOf('/');
+    return i >= 0 ? path.substring(i + 1) : path;
+  }
+
+  /// 「320kbps」のような表示。不明なら空
+  String get bitrateLabel => bitrate > 0 ? '${(bitrate / 1000).round()}kbps' : '';
+
+  String get sizeLabel {
+    if (size <= 0) return '';
+    final mb = size / (1024 * 1024);
+    return mb >= 1 ? '${mb.toStringAsFixed(1)}MB' : '${(size / 1024).round()}KB';
+  }
+
+  /// 追加日（2026/11/30）
+  String get addedLabel {
+    if (dateAdded <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(dateAdded * 1000);
+    return '${d.year}/${d.month}/${d.day}';
+  }
 }
 
 class Album {

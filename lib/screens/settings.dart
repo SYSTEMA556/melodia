@@ -5,6 +5,7 @@ import '../lyrics.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'equalizer.dart';
+import 'missing_covers.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -58,6 +59,14 @@ class _SettingsScreenState extends State<SettingsScreen>
               LyricsLoader.clearCache();
               await store.rescan();
             },
+          ),
+          ListTile(
+            leading: const Icon(Icons.add_photo_alternate_rounded),
+            title: const Text('画像のないアルバム'),
+            subtitle: const Text('ジャケットが無いアルバムに写真を設定'),
+            trailing: Icon(Icons.chevron_right_rounded,
+                color: subtleColor(context)),
+            onTap: () => AppNav.push(context, const MissingCoversScreen()),
           ),
           _header('歌詞'),
           ListTile(

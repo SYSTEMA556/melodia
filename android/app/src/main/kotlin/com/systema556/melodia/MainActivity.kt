@@ -152,10 +152,12 @@ class MainActivity : AudioServiceActivity() {
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.SIZE,
         )
         if (Build.VERSION.SDK_INT >= 30) {
             columns.add("album_artist")
             columns.add("genre")
+            columns.add("bitrate")
         }
         val songs = mutableListOf<Map<String, Any?>>()
         val cursor = contentResolver.query(
@@ -180,6 +182,8 @@ class MainActivity : AudioServiceActivity() {
             val iAdded = idx(MediaStore.Audio.Media.DATE_ADDED)
             val iAlbumArtist = idx("album_artist")
             val iGenre = idx("genre")
+            val iSize = idx(MediaStore.Audio.Media.SIZE)
+            val iBitrate = idx("bitrate")
 
             fun str(i: Int): String = if (i >= 0) (c.getString(i) ?: "") else ""
             fun num(i: Int): Long = if (i >= 0 && !c.isNull(i)) c.getLong(i) else 0L
@@ -199,6 +203,8 @@ class MainActivity : AudioServiceActivity() {
                         "dateAdded" to num(iAdded),
                         "albumArtist" to str(iAlbumArtist),
                         "genre" to str(iGenre),
+                        "size" to num(iSize),
+                        "bitrate" to num(iBitrate),
                     )
                 )
             }

@@ -3,10 +3,10 @@ import 'package:flutter/services.dart';
 
 import 'library_store.dart';
 import 'player.dart';
-import 'screens/coverflow.dart';
 import 'screens/home.dart';
 import 'screens/library.dart';
 import 'screens/now_playing.dart';
+import 'screens/playlists.dart';
 import 'screens/search.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -52,8 +52,8 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   static const _roots = <Widget>[
     HomeScreen(),
-    CoverFlowScreen(),
     LibraryScreen(),
+    PlaylistsScreen(),
     SearchScreen(),
   ];
 
@@ -136,11 +136,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     NavigationDestination(
                         icon: Icon(Icons.home_rounded), label: 'ホーム'),
                     NavigationDestination(
-                        icon: Icon(Icons.view_carousel_rounded),
-                        label: 'カバーフロー'),
-                    NavigationDestination(
                         icon: Icon(Icons.library_music_rounded),
                         label: 'ライブラリ'),
+                    NavigationDestination(
+                        icon: Icon(Icons.queue_music_rounded),
+                        label: 'プレイリスト'),
                     NavigationDestination(
                         icon: Icon(Icons.search_rounded), label: '検索'),
                   ],

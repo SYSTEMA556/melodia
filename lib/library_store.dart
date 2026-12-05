@@ -45,6 +45,7 @@ class NativeLibrary {
 class ArtworkCache {
   static final Map<String, Future<String?>> _cache = {};
 
+  /// 端末から読み出したジャケット（自分で設定した画像は含まない）
   static Future<String?> forSong(Song s, {int size = 512}) =>
       _get(s.id, s.albumId, size);
 
@@ -268,6 +269,16 @@ class UserData extends ChangeNotifier {
   final List<int> recent = [];
   final List<Playlist> playlists = [];
 
+  /// ライブラリの並び順
+  String librarySort = 'title';
+  bool librarySortDesc = false;
+
+  /// 自分で設定したアルバム画像（アルバムキー → 画像ファイル）
+  final Map<String, String> customCovers = {};
+
+  /// 画像を設定・解除するたびに増える（画像の表示を更新する合図）
+  final ValueNotifier<int> coverVersion = ValueNotifier(0);
+
   bool eqEnabled = false;
   String eqPreset = 'フラット';
   List<double> eqGains = [];
@@ -283,6 +294,12 @@ class UserData extends ChangeNotifier {
       final pl = jsonDecode(_prefs.getString('playlists') ?? '[]') as List;
       playlists.addAll(
           pl.map((e) => Playlist.fromJson(Map<String, dynamic>.from(e as Map))));
+      librarySort = _prefs.getString('librarySort') ?? 'title';
+      librarySortDesc = _prefs.getBool('librarySortDesc') ?? false;
+      final cc = jsonDecode(_prefs.getString('customCovers') ?? '{}') as Map;
+      cc.forEach((k, v) {
+        if (File(v as String).existsSync()) customCovers[k as String] = v;
+      });
       eqEnabled = _prefs.getBool('eqEnabled') ?? false;
       eqPreset = _prefs.getString('eqPreset') ?? 'フラット';
       eqGains = (_prefs.getStringList('eqGains') ?? [])
@@ -367,6 +384,62 @@ class UserData extends ChangeNotifier {
   void _savePlaylists() {
     _prefs.setString(
         'playlists', jsonEncode(playlists.map((p) => p.toJson()).toList()));
+    notifyListeners();
+  }
+
+  // ----- ライブラリの並び順 -----
+  void saveLibrarySort(String key, bool desc) {
+    librarySort = key;
+    librarySortDesc = desc;
+    _prefs.setString('librarySort', key);
+    _prefs.setBool('librarySortDesc', desc);
+    notifyListeners();
+  }
+
+  // ----- アルバム画像 -----
+  // アルバムIDは端末の読み直しで変わることがあるので「アルバム名＋アーティスト」で覚える
+  static String albumKeyOf(String album, String artist) => '$album\u0001$artist';
+
+  String? customCoverForAlbum(Album a) =>
+      customCovers[albumKeyOf(a.title, a.artist)];
+
+  String? customCoverForSong(Song s) =>
+      customCovers[albumKeyOf(s.album, s.displayAlbumArtist)];
+
+  /// 選んだ画像をアプリ内にコピーして、アルバムの画像にする
+  Future<void> setCustomCover(Album a, String sourcePath) async {
+    final dir = Directory('${(await getApplicationSupportDirectory()).path}/covers');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final dot = sourcePath.lastIndexOf('.');
+    final ext = dot > 0 ? sourcePath.substring(dot).toLowerCase() : '.jpg';
+    // 毎回違う名前にする（同じ名前だと古い画像が表示に残るため）
+    final dest = File(
+        '${dir.path}/cover_${a.id}_${DateTime.now().millisecondsSinceEpoch}$ext');
+    await File(sourcePath).copy(dest.path);
+    final key = albumKeyOf(a.title, a.artist);
+    final old = customCovers[key];
+    customCovers[key] = dest.path;
+    _saveCovers();
+    if (old != null) {
+      try {
+        await File(old).delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> removeCustomCover(Album a) async {
+    final old = customCovers.remove(albumKeyOf(a.title, a.artist));
+    _saveCovers();
+    if (old != null) {
+      try {
+        await File(old).delete();
+      } catch (_) {}
+    }
+  }
+
+  void _saveCovers() {
+    _prefs.setString('customCovers', jsonEncode(customCovers));
+    coverVersion.value++;
     notifyListeners();
   }
 
