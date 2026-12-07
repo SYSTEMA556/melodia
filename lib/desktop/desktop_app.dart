@@ -541,8 +541,8 @@ class _Toolbar extends StatelessWidget {
             builder: (context, _) => GlossButton(
               icon: Icons.equalizer_rounded,
               size: 30,
-              tooltip: 'イコライザー',
-              active: UserData.instance.deskEqEnabled,
+              tooltip: 'イコライザー・クロスフィード',
+              active: UserData.instance.deskEqEnabled || UserData.instance.deskCrossfeed > 0,
               onPressed: () => showEqualizerDialog(context),
             ),
           ),

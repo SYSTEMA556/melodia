@@ -721,8 +721,8 @@ class _EqDialogState extends State<_EqDialog> {
         Switch(value: data.deskEqEnabled, onChanged: (v) => _changed(enabled: v)),
       ]),
       content: SizedBox(
-        width: 560,
-        height: 300,
+        width: 600,
+        height: 380,
         child: Column(
           children: [
             Row(children: [
@@ -771,6 +771,39 @@ class _EqDialogState extends State<_EqDialog> {
             const SizedBox(height: 6),
             Text('音が割れる時は、プリアンプを下げてください',
                 style: TextStyle(fontSize: 11, color: Palette.of(context).panelSub)),
+            const Divider(height: 22),
+            Row(children: [
+              const Icon(Icons.headphones_rounded, size: 20),
+              const SizedBox(width: 8),
+              const Text('クロスフィード', style: TextStyle(fontWeight: FontWeight.w700)),
+              const Spacer(),
+              SegmentedButton<int>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('オフ')),
+                  ButtonSegment(value: 1, label: Text('控えめ')),
+                  ButtonSegment(value: 2, label: Text('標準')),
+                  ButtonSegment(value: 3, label: Text('強め')),
+                ],
+                selected: {data.deskCrossfeed},
+                onSelectionChanged: (v) {
+                  data.setDeskCrossfeed(v.first);
+                  _apply?.cancel();
+                  _apply = Timer(const Duration(milliseconds: 120),
+                      DesktopPlayer.instance.applyEq);
+                  setState(() {});
+                },
+              ),
+            ]),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'ヘッドホン・イヤホン向け。左右の音を少し混ぜて、頭の中で鳴る感じや左右に分かれすぎる疲れをやわらげます'
+                '（イコライザーのオン／オフとは別に効きます）',
+                style: TextStyle(fontSize: 11, color: Palette.of(context).panelSub),
+              ),
+            ),
           ],
         ),
       ),

@@ -406,6 +406,9 @@ class UserData extends ChangeNotifier {
   List<double> deskEqGains = List.filled(10, 0);
   double deskEqPreamp = 0;
 
+  /// クロスフィード（ヘッドホン・イヤホン向け） 0=オフ 1=控えめ 2=標準 3=強め
+  int deskCrossfeed = 0;
+
   /// 0=システムに合わせる 1=ライト 2=ダーク
   int desktopTheme = 0;
 
@@ -452,6 +455,7 @@ class UserData extends ChangeNotifier {
         final g = _prefs.getStringList('deskEqGains');
         if (g != null && g.length == 10) deskEqGains = g.map(double.parse).toList();
         deskEqPreamp = _prefs.getDouble('deskEqPreamp') ?? 0;
+        deskCrossfeed = _prefs.getInt('deskCrossfeed') ?? 0;
         desktopTheme = _prefs.getInt('desktopTheme') ?? 0;
       }
       ambientMotion = _prefs.getBool('ambientMotion') ?? true;
@@ -618,6 +622,12 @@ class UserData extends ChangeNotifier {
     _prefs.setStringList(
         'deskEqGains', deskEqGains.map((e) => e.toString()).toList());
     _prefs.setDouble('deskEqPreamp', deskEqPreamp);
+    notifyListeners();
+  }
+
+  void setDeskCrossfeed(int v) {
+    deskCrossfeed = v;
+    _prefs.setInt('deskCrossfeed', v);
     notifyListeners();
   }
 

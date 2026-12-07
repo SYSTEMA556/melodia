@@ -95,6 +95,24 @@ jobs:
       - run: flutter pub get
       - run: flutter build windows --release
 
+      # media_kit の軽量版 mpv は音の加工部品が「イコライザー」しか無いので、
+      # 全部入りの mpv（shinchiro 版・クロスフィード bs2b などを含む）に差し替える
+      - name: mpv を全部入りの版に差し替える
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = gh release view -R shinchiro/mpv-winbuild-cmake --json assets --jq '.assets[].name'
+          $asset = $assets | Where-Object { $_ -match '^mpv-dev-x86_64-\d{8}-git-.*\.7z$' } | Select-Object -First 1
+          if (-not $asset) { throw "mpv-dev-x86_64 が見つかりません: $assets" }
+          Write-Host "使う mpv: $asset"
+          gh release download -R shinchiro/mpv-winbuild-cmake -p $asset -D mpvdev
+          7z x "mpvdev/$asset" -ompvdev -y | Out-Null
+          $dll = Get-ChildItem mpvdev -Recurse -Filter libmpv-2.dll | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll が見つかりません" }
+          Copy-Item $dll.FullName build/windows/x64/runner/Release/libmpv-2.dll -Force
+          Get-Item build/windows/x64/runner/Release/libmpv-2.dll | Format-List Name, Length
+
       - name: zip にまとめる
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath melodia-windows.zip

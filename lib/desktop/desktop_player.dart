@@ -428,28 +428,35 @@ class DesktopPlayer extends ChangeNotifier {
 
   // ---------- イコライザー ----------
 
-  /// イコライザーを mpv に設定する。
+  /// 音の加工（クロスフィード＋イコライザー）を mpv に設定する。
   ///
-  /// この版の mpv は容量を小さくするため、音を加工する部品が「equalizer」しか入っていない。
-  /// そのため
-  /// ・形式の変換は mpv 自身の format フィルターで先に済ませる（FLAC などで必要）
-  /// ・プリアンプは volume フィルターではなく mpv の volume-gain で行う
+  /// mpv は全部入りの版（shinchiro 版）に差し替えてある前提。
+  /// 形式の変換は念のため mpv 自身の format フィルターで先に済ませる。
+  /// プリアンプは mpv の volume-gain で行う。
   Future<void> applyEq() async {
     final native = _mpv.platform;
     if (native is! NativePlayer) return;
     final d = UserData.instance;
     try {
-      final bands = <String>[
-        for (var i = 0; i < eqFrequencies.length; i++)
-          if (d.deskEqGains[i] != 0)
-            'equalizer=f=${eqFrequencies[i]}:t=o:w=1:g=${d.deskEqGains[i].toStringAsFixed(1)}',
+      final filters = <String>[
+        // クロスフィード：左右の音を少し混ぜて、スピーカーで聴くような自然な広がりに
+        ...switch (d.deskCrossfeed) {
+          1 => ['bs2b=profile=cmoy'], // 控えめ（700Hz・6dB）
+          2 => ['bs2b=profile=default'], // 標準（700Hz・4.5dB）
+          3 => ['bs2b=profile=jmeier'], // 強め（650Hz・9.5dB）
+          _ => <String>[],
+        },
+        if (d.deskEqEnabled)
+          for (var i = 0; i < eqFrequencies.length; i++)
+            if (d.deskEqGains[i] != 0)
+              'equalizer=f=${eqFrequencies[i]}:t=o:w=1:g=${d.deskEqGains[i].toStringAsFixed(1)}',
       ];
-      final af = (!d.deskEqEnabled || bands.isEmpty)
+      final af = filters.isEmpty
           ? ''
-          : 'format=format=floatp,lavfi=[${bands.join(',')}]';
+          : 'format=format=floatp,lavfi=[${filters.join(',')}]';
       await native.setProperty('af', af);
     } catch (e) {
-      debugPrint('イコライザーを設定できませんでした: $e');
+      debugPrint('音の加工を設定できませんでした: $e');
     }
     try {
       await native.setProperty('volume-gain',
@@ -484,10 +491,12 @@ class DesktopPlayer extends ChangeNotifier {
     if (_quickSkips < 3) return;
     _quickSkips = 0;
     final back = _firstQuickIndex;
-    if (UserData.instance.deskEqEnabled) {
-      UserData.instance.saveDeskEq(enabled: false);
+    final d = UserData.instance;
+    if (d.deskEqEnabled || d.deskCrossfeed > 0) {
+      d.saveDeskEq(enabled: false);
+      d.setDeskCrossfeed(0);
       applyEq();
-      warning.value = '曲を開けなかったため、イコライザーをオフにしました';
+      warning.value = '曲を開けなかったため、イコライザーとクロスフィードをオフにしました';
       if (back >= 0) _mpv.jump(back);
     } else {
       _mpv.pause();
