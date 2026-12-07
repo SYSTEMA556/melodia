@@ -189,6 +189,13 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Windows：曲名の整え方を変えた時、ファイルを読み直さずに一覧を作り直す
+  void refreshDesktopTitles() {
+    if (!Platform.isWindows) return;
+    _build(DesktopLibrary.rawFromIndex().map(Song.fromMap).toList());
+    notifyListeners();
+  }
+
   /// Windows：前回の索引ですぐ一覧を出し、その後フォルダを調べ直す
   Future<void> _loadDesktop() async {
     final cached = await DesktopLibrary.loadIndex();
@@ -409,6 +416,10 @@ class UserData extends ChangeNotifier {
   /// クロスフィード（ヘッドホン・イヤホン向け） 0=オフ 1=控えめ 2=標準 3=強め
   int deskCrossfeed = 0;
 
+  /// 曲名の頭の番号を取り除く（正規表現）
+  bool titleClean = true;
+  String titlePattern = '';
+
   /// 0=システムに合わせる 1=ライト 2=ダーク
   int desktopTheme = 0;
 
@@ -456,6 +467,8 @@ class UserData extends ChangeNotifier {
         if (g != null && g.length == 10) deskEqGains = g.map(double.parse).toList();
         deskEqPreamp = _prefs.getDouble('deskEqPreamp') ?? 0;
         deskCrossfeed = _prefs.getInt('deskCrossfeed') ?? 0;
+        titleClean = _prefs.getBool('titleClean') ?? true;
+        titlePattern = _prefs.getString('titlePattern') ?? '';
         desktopTheme = _prefs.getInt('desktopTheme') ?? 0;
       }
       ambientMotion = _prefs.getBool('ambientMotion') ?? true;
@@ -623,6 +636,51 @@ class UserData extends ChangeNotifier {
         'deskEqGains', deskEqGains.map((e) => e.toString()).toList());
     _prefs.setDouble('deskEqPreamp', deskEqPreamp);
     notifyListeners();
+  }
+
+  void setTitleClean({required bool enabled, required String pattern}) {
+    titleClean = enabled;
+    titlePattern = pattern;
+    _prefs.setBool('titleClean', enabled);
+    _prefs.setString('titlePattern', pattern);
+    notifyListeners();
+  }
+
+  /// 重複を消す前に、消す曲の記録（再生回数・★・プレイリスト・最近再生）を残す曲へまとめる
+  void mergeStats(int keepId, Iterable<int> fromIds) {
+    final from = fromIds.toSet()..remove(keepId);
+    if (from.isEmpty) return;
+    var plays = playCounts[keepId] ?? 0;
+    for (final id in from) {
+      plays += playCounts.remove(id) ?? 0;
+    }
+    if (plays > 0) playCounts[keepId] = plays;
+    if (from.any(favorites.contains)) favorites.add(keepId);
+    favorites.removeAll(from);
+    // 最近再生：一番新しい位置に残す曲を置く
+    final firstPos = recent.indexWhere((id) => id == keepId || from.contains(id));
+    recent.removeWhere((id) => id == keepId || from.contains(id));
+    if (firstPos >= 0) recent.insert(firstPos.clamp(0, recent.length), keepId);
+    // プレイリスト：消す曲を残す曲に置き換える（同じプレイリストに二重には入れない）
+    for (final p in playlists) {
+      var hasKeep = p.songIds.contains(keepId);
+      for (var i = 0; i < p.songIds.length; i++) {
+        if (!from.contains(p.songIds[i])) continue;
+        if (hasKeep) {
+          p.songIds.removeAt(i);
+          i--;
+        } else {
+          p.songIds[i] = keepId;
+          hasKeep = true;
+        }
+      }
+    }
+    _prefs.setString('playCounts',
+        jsonEncode(playCounts.map((k, v) => MapEntry(k.toString(), v))));
+    _prefs.setStringList(
+        'favorites', favorites.map((e) => e.toString()).toList());
+    _prefs.setStringList('recent', recent.map((e) => e.toString()).toList());
+    _savePlaylists();
   }
 
   void setDeskCrossfeed(int v) {

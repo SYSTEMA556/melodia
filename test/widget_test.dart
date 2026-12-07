@@ -2,7 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melodia/beat.dart';
+import 'package:melodia/desktop/duplicates.dart';
 import 'package:melodia/desktop/text_fix.dart';
+import 'package:melodia/title_clean.dart';
 import 'package:melodia/library_store.dart';
 import 'package:melodia/lyrics.dart';
 import 'package:melodia/models.dart';
@@ -160,5 +162,32 @@ void main() {
     for (final x in ['鮎川麻弥', 'Mötley Crüe', 'Beyoncé', 'Sigur Rós', 'けいおん！', 'Rainy 2·4·6']) {
       expect(fixTagText(x), x);
     }
+  });
+
+  test('曲名の頭の番号を取り除く', () {
+    String c(String t, {int track = 0, bool file = false}) =>
+        cleanTitle(t, track: track, fromFileName: file);
+    expect(c('002 Touch Me'), 'Touch Me');
+    expect(c('002-12 ルー=ガルーガール'), 'ルー=ガルーガール');
+    expect(c('002-13 Just a Joke'), 'Just a Joke');
+    expect(c('003-ビビビビ'), 'ビビビビ');
+    expect(c('004-黒塗り世界宛て書簡'), '黒塗り世界宛て書簡');
+    expect(c("01  How'd Ja Like to Love"), "How'd Ja Like to Love");
+    // 本物の曲名は残す
+    expect(c('1 Second', track: 1), '1 Second');
+    expect(c('39 Steps', track: 4), '39 Steps');
+    expect(c("'97"), "'97");
+    expect(c('#1'), '#1');
+    expect(c('1999'), '1999');
+    // ファイル名から作った曲名なら1桁でも取り除く
+    expect(c('7 Rings', file: true), 'Rings');
+    // 自分で書いた正規表現
+    expect(cleanTitle('[Live] Song', track: 0, fromFileName: false, pattern: r'^\[Live\]\s*'), 'Song');
+  });
+
+  test('重複の比較用の文字', () {
+    expect(dupKey('Strange Brew'), dupKey('ＳＴＲＡＮＧＥ　ＢＲＥＷ'));
+    expect(dupKey("How'd Ja Like to Love"), dupKey('Howd Ja Like To Love'));
+    expect(dupKey('ルー=ガルーガール'), dupKey('ルー＝ガルーガール'));
   });
 }

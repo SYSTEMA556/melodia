@@ -289,6 +289,8 @@ class _DesktopShellState extends State<DesktopShell> {
           onOpenAlbum: _openAlbum,
           onOpenArtist: _openArtist,
         );
+      case 'dups':
+        return const DuplicatesView();
       case 'favorites':
         return SongTable(
           songs: _filter(store.songs.where((s) => data.isFavorite(s.id)).toList()),
@@ -859,6 +861,7 @@ class _Sidebar extends StatelessWidget {
                   item(const DeskView('artists'), Icons.mic_external_on_rounded, 'アーティスト'),
                   item(const DeskView('genres'), Icons.category_rounded, 'ジャンル'),
                   item(const DeskView('folders'), Icons.folder_rounded, 'フォルダ'),
+                  item(const DeskView('dups'), Icons.copy_all_rounded, '重複している曲'),
                   header('自動プレイリスト'),
                   item(const DeskView('favorites'), Icons.star_rounded, 'お気に入り',
                       iconColor: const Color(0xFFE0A100)),

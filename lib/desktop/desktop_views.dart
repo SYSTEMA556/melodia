@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 
 import '../library_store.dart';
 import '../lyrics.dart';
+import '../title_clean.dart';
 import '../models.dart';
 import '../widgets.dart' show ArtworkView, pickAlbumCover;
 import 'desktop_actions.dart';
 import 'desktop_library.dart';
 import 'desktop_player.dart';
+import 'duplicates.dart';
 import 'palette.dart';
 import 'song_table.dart';
 
@@ -833,6 +835,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   final data = UserData.instance;
   late List<String> folders = List.of(data.musicFolders);
   bool changed = false;
+  late bool titleClean = data.titleClean;
+  late final pattern = TextEditingController(text: data.titlePattern);
+  bool titleChanged = false;
+
+  @override
+  void dispose() {
+    pattern.dispose();
+    super.dispose();
+  }
 
   Future<void> _add() async {
     final dir = await getDirectoryPath(confirmButtonText: 'このフォルダを追加');
@@ -878,6 +889,41 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 onPressed: _add,
                 icon: const Icon(Icons.create_new_folder_rounded),
                 label: const Text('フォルダを追加…'),
+              ),
+              const Divider(height: 28),
+              const Text('曲名の整え方', style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('曲名の頭の番号を取り除く（例：「002 Touch Me」→「Touch Me」）'),
+                value: titleClean,
+                onChanged: (v) => setState(() {
+                  titleClean = v;
+                  titleChanged = true;
+                }),
+              ),
+              TextField(
+                controller: pattern,
+                enabled: titleClean,
+                style: const TextStyle(fontFamily: 'Consolas', fontSize: 13),
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: '取り除く部分の正規表現（空なら既定）',
+                  hintText: defaultTitlePattern,
+                  helperText: '既定では「01」のように0で始まる番号か、曲番号と同じ番号だけを取り除きます'
+                      '（「1 Second」などの本物の曲名は残します）',
+                  helperMaxLines: 2,
+                  suffixIcon: IconButton(
+                    tooltip: '既定に戻す',
+                    icon: const Icon(Icons.restart_alt_rounded),
+                    onPressed: () => setState(() {
+                      pattern.clear();
+                      titleChanged = true;
+                    }),
+                  ),
+                ),
+                onChanged: (_) => titleChanged = true,
               ),
               const Divider(height: 28),
               Row(children: [
@@ -956,6 +1002,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         FilledButton(
           onPressed: () {
             Navigator.of(context).pop();
+            if (titleChanged) {
+              data.setTitleClean(enabled: titleClean, pattern: pattern.text.trim());
+              if (!changed) store.refreshDesktopTitles();
+            }
             if (changed) {
               data.setMusicFolders(folders);
               store.load();
@@ -1001,4 +1051,252 @@ String summaryOf(List<Song> songs) {
   final gb = bytes / (1024 * 1024 * 1024);
   final size = gb >= 1 ? '${gb.toStringAsFixed(1)} GB' : '${(bytes / (1024 * 1024)).round()} MB';
   return '${songs.length}曲、$time、$size';
+}
+
+// ------------------------------------------------------------
+// 重複している曲
+// ------------------------------------------------------------
+
+class DuplicatesView extends StatefulWidget {
+  const DuplicatesView({super.key});
+
+  @override
+  State<DuplicatesView> createState() => _DuplicatesViewState();
+}
+
+class _DuplicatesViewState extends State<DuplicatesView> {
+  final store = LibraryStore.instance;
+  final data = UserData.instance;
+  List<DupGroup> groups = [];
+
+  /// 消す曲（チェックが付いている曲）
+  final Set<int> remove = {};
+
+  /// 長さの差をどこまで同じとみなすか（秒）。-1 は長さを見ない
+  int tolerance = 3;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _find();
+  }
+
+  void _find() {
+    groups = findDuplicates(store.songs, toleranceSec: tolerance);
+    remove
+      ..clear()
+      ..addAll([for (final g in groups) ...g.songs.skip(1).map((s) => s.id)]);
+  }
+
+  int get _count => remove.length;
+
+  Future<void> _delete() async {
+    if (_count == 0) return;
+    // どのグループも1曲は残っているか
+    for (final g in groups) {
+      if (g.songs.every((s) => remove.contains(s.id))) {
+        deskToast(context, '「${g.keep.title}」がすべて消える選び方になっています。1曲は残してください');
+        return;
+      }
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('$_count曲をごみ箱へ移動しますか？'),
+        content: const Text('消す曲の再生回数・★・プレイリスト内の場所は、残す曲へ引き継ぎます。\n'
+            'ファイルは Windows のごみ箱へ移るので、間違えた時はごみ箱から戻せます。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('キャンセル')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.of(d).pop(true),
+            child: const Text('ごみ箱へ移動'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => busy = true);
+    final targets = <Song>[];
+    for (final g in groups) {
+      final gone = g.songs.where((s) => remove.contains(s.id)).toList();
+      if (gone.isEmpty) continue;
+      final keep = g.songs.firstWhere((s) => !remove.contains(s.id));
+      data.mergeStats(keep.id, gone.map((s) => s.id));
+      targets.addAll(gone);
+    }
+    await DesktopPlayer.instance.removeDeleted(targets.map((s) => s.id).toSet());
+    final done = await store.deleteSongs(targets);
+    if (!mounted) return;
+    deskToast(context,
+        done ? '${targets.length}曲をごみ箱へ移しました' : '一部のファイルを移動できませんでした（読み直すと一覧に反映されます）');
+    setState(() {
+      busy = false;
+      _find();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Container(
+      color: p.tableBg,
+      child: Column(
+        children: [
+          Container(
+            color: p.panel,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: Row(children: [
+              Icon(Icons.copy_all_rounded, color: p.panelText),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('重複している曲：${groups.length}組',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: p.panelText)),
+                    Text(
+                      '曲名とアーティストが同じ曲です。☑ が消す曲。残すのは '
+                      'ビットレートが高い → 再生回数が多い → 追加日が新しい → ★付き の順で選んであります',
+                      style: TextStyle(fontSize: 11.5, color: p.panelSub),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              DropdownButton<int>(
+                value: tolerance,
+                items: const [
+                  DropdownMenuItem(value: 3, child: Text('長さの差 3秒まで')),
+                  DropdownMenuItem(value: 10, child: Text('長さの差 10秒まで')),
+                  DropdownMenuItem(value: -1, child: Text('長さは見ない')),
+                ],
+                onChanged: (v) => setState(() {
+                  tolerance = v ?? 3;
+                  _find();
+                }),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () => setState(_find),
+                child: const Text('おすすめに戻す'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                onPressed: busy || _count == 0 ? null : _delete,
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: Text('$_count曲をごみ箱へ…'),
+              ),
+            ]),
+          ),
+          Divider(height: 1, color: p.tableLine),
+          Expanded(
+            child: groups.isEmpty
+                ? Center(child: Text('重複している曲はありません', style: TextStyle(color: p.tableSub)))
+                : Scrollbar(
+                    child: ListView.builder(
+                      itemCount: groups.length,
+                      itemBuilder: (context, gi) => _group(p, groups[gi]),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _group(Palette p, DupGroup g) {
+    final head = g.keep;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Row(children: [
+            ArtworkView(song: head, size: 28, radius: 3, resolution: 120),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('${head.title} — ${head.artist}（${g.songs.length}件）',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.tableText)),
+            ),
+          ]),
+        ),
+        for (var i = 0; i < g.songs.length; i++) _row(p, g.songs[i], i),
+        Divider(height: 10, color: p.tableLine),
+      ],
+    );
+  }
+
+  Widget _row(Palette p, Song s, int i) {
+    final del = remove.contains(s.id);
+    final style = TextStyle(
+      fontSize: 12.5,
+      color: del ? p.tableSub : p.tableText,
+      decoration: del ? TextDecoration.lineThrough : null,
+    );
+    Widget cell(String t, double w, {bool right = false}) => SizedBox(
+          width: w,
+          child: Text(t,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: right ? TextAlign.right : TextAlign.left,
+              style: style),
+        );
+    return InkWell(
+      onTap: () => setState(() => del ? remove.remove(s.id) : remove.add(s.id)),
+      onDoubleTap: () => DesktopPlayer.instance.playSongs([s], shuffle: false),
+      child: Container(
+        height: 26,
+        color: i.isOdd ? p.tableAlt : p.tableBg,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(children: [
+          SizedBox(
+            width: 28,
+            child: Checkbox(
+              value: del,
+              visualDensity: VisualDensity.compact,
+              onChanged: (v) => setState(() => v == true ? remove.add(s.id) : remove.remove(s.id)),
+            ),
+          ),
+          SizedBox(
+            width: 46,
+            child: del
+                ? Text('消す', style: TextStyle(fontSize: 11, color: Colors.redAccent.shade200))
+                : Text('残す', style: TextStyle(fontSize: 11, color: p.selectBottom, fontWeight: FontWeight.w700)),
+          ),
+          cell(s.title, 220),
+          const SizedBox(width: 8),
+          cell(s.album, 180),
+          const SizedBox(width: 8),
+          cell(formatDuration(s.duration), 50, right: true),
+          const SizedBox(width: 12),
+          cell(s.bitrateLabel, 70, right: true),
+          const SizedBox(width: 12),
+          cell('${UserData.instance.playCount(s.id)}回', 50, right: true),
+          const SizedBox(width: 12),
+          cell(s.addedLabel, 80),
+          SizedBox(
+            width: 22,
+            child: UserData.instance.isFavorite(s.id)
+                ? Icon(Icons.star_rounded, size: 14, color: p.accent)
+                : null,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Tooltip(
+              message: s.path,
+              child: Text(s.path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: p.tableSub)),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
 }

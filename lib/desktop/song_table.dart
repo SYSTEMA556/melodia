@@ -157,6 +157,20 @@ class _SongTableState extends State<SongTable> {
       }
       _rebuildView();
     });
+    // 並び替えても、再生中の曲（無ければ選んでいる曲）を画面の真ん中に出す
+    WidgetsBinding.instance.addPostFrameCallback((_) => _centerOnFocusSong());
+  }
+
+  void _centerOnFocusSong() {
+    if (!scroll.hasClients) return;
+    final cur = player.current;
+    var i = cur == null ? -1 : view.indexWhere((s) => s.id == cur.id);
+    if (i < 0 && sel.isNotEmpty) i = view.indexWhere((s) => sel.contains(s.id));
+    if (i < 0) return;
+    if (sel.isNotEmpty) cursor = view.indexWhere((s) => sel.contains(s.id));
+    final vp = scroll.position.viewportDimension;
+    scroll.jumpTo(max(0.0, min(i * rowHeight - (vp - rowHeight) / 2,
+        scroll.position.maxScrollExtent)));
   }
 
   void _reveal() {

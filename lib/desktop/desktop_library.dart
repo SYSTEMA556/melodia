@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../library_store.dart';
+import '../title_clean.dart';
 import 'text_fix.dart';
 
 /// 文字列から毎回同じ数字を作る（ファイルのパス → 曲ID など）。FNV-1a 方式。
@@ -146,11 +147,29 @@ class DesktopLibrary {
     await _saveIndex();
   }
 
-  /// 索引 → LibraryStore に渡す形
+  /// 索引 → LibraryStore に渡す形（曲名の整え方を変えた時にも使う）
+  static List<Map<String, dynamic>> rawFromIndex() => _toRaw();
+
   static List<Map<String, dynamic>> _toRaw() {
     final result = <Map<String, dynamic>>[];
+    final data = UserData.instance;
+    final pattern = data.titlePattern.isEmpty ? defaultTitlePattern : data.titlePattern;
     for (final e in _index.values) {
       final path = e['p'] as String;
+      // 曲名：タグに無ければファイル名。頭の番号を取り除く
+      final tagTitle = (e['t'] as String?) ?? '';
+      var title = tagTitle;
+      if (title.isEmpty) {
+        final name = path.split(Platform.pathSeparator).last;
+        final dot = name.lastIndexOf('.');
+        title = dot > 0 ? name.substring(0, dot) : name;
+      }
+      if (data.titleClean) {
+        title = cleanTitle(title,
+            track: (e['tr'] as int?) ?? 0,
+            fromFileName: tagTitle.isEmpty,
+            pattern: pattern);
+      }
       final album = (e['al'] as String?) ?? '';
       final artist = (e['a'] as String?) ?? '';
       final albumArtist = (e['aa'] as String?) ?? '';
@@ -160,7 +179,7 @@ class DesktopLibrary {
           '${album.toLowerCase()}\u0001${albumArtist.isNotEmpty ? albumArtist.toLowerCase() : folder.toLowerCase()}';
       result.add({
         'id': stableId(path.toLowerCase()),
-        'title': e['t'] ?? '',
+        'title': title,
         'artist': artist,
         'album': album,
         'albumArtist': albumArtist,

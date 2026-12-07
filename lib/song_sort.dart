@@ -63,7 +63,16 @@ enum SongSortKey {
       this == albumAdded || this == album || this == folder;
 }
 
-int _text(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+/// 並び替えでは、先頭の引用符や記号（"J" 'Round #1 など）を無視する
+final _leading = RegExp(r'''^[\s"'“”‘’「」『』（）()\[\]【】#＃\-_.・*!?！？~〜…]+''');
+final Map<String, String> _sortTextCache = {};
+String _sortText(String s) {
+  // 27000曲の並び替えでも速いよう、一度作った比較用の文字は覚えておく
+  if (_sortTextCache.length > 200000) _sortTextCache.clear();
+  return _sortTextCache.putIfAbsent(
+      s, () => s.replaceFirst(_leading, '').toLowerCase());
+}
+int _text(String a, String b) => _sortText(a).compareTo(_sortText(b));
 
 int _inAlbum(Song a, Song b) {
   final d = a.disc.compareTo(b.disc);
