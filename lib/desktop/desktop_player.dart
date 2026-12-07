@@ -148,6 +148,7 @@ class DesktopPlayer extends ChangeNotifier {
       _recordedId = null;
       _recordIfNeeded();
       _smtcMetadata();
+      _watchSkips();
     }
     unawaited(_refill());
     notifyListeners();
@@ -209,6 +210,7 @@ class DesktopPlayer extends ChangeNotifier {
   Future<void> playSongs(List<Song> songs,
       {int index = 0, bool? shuffle}) async {
     if (songs.isEmpty) return;
+    _userSkip = DateTime.now();
     if (shuffle != null) this.shuffle = shuffle;
     _source = List.of(songs);
     final start = index.clamp(0, songs.length - 1);
@@ -258,11 +260,13 @@ class DesktopPlayer extends ChangeNotifier {
   Future<void> pause() => _mpv.pause();
 
   Future<void> next() async {
+    _userSkip = DateTime.now();
     if (_index >= _loaded.length - 1) await _refill(force: true);
     await _mpv.next();
   }
 
   Future<void> previous() async {
+    _userSkip = DateTime.now();
     if (position.value > const Duration(seconds: 3) || _index <= 0) {
       await seek(Duration.zero);
     } else {
@@ -341,6 +345,7 @@ class DesktopPlayer extends ChangeNotifier {
 
   /// キューの k 番目（upNext の並び）へ飛ぶ
   Future<void> jumpToUpNext(int k) async {
+    _userSkip = DateTime.now();
     final loadedAfter = _loaded.length - _index - 1;
     if (k < loadedAfter) {
       await _mpv.jump(_index + 1 + k);
@@ -423,25 +428,70 @@ class DesktopPlayer extends ChangeNotifier {
 
   // ---------- イコライザー ----------
 
+  /// イコライザーを mpv に設定する。
+  ///
+  /// この版の mpv は容量を小さくするため、音を加工する部品が「equalizer」しか入っていない。
+  /// そのため
+  /// ・形式の変換は mpv 自身の format フィルターで先に済ませる（FLAC などで必要）
+  /// ・プリアンプは volume フィルターではなく mpv の volume-gain で行う
   Future<void> applyEq() async {
     final native = _mpv.platform;
     if (native is! NativePlayer) return;
     final d = UserData.instance;
     try {
-      if (!d.deskEqEnabled) {
-        await native.setProperty('af', '');
-        return;
-      }
-      final parts = <String>[
-        if (d.deskEqPreamp != 0) 'volume=${d.deskEqPreamp.toStringAsFixed(1)}dB',
+      final bands = <String>[
         for (var i = 0; i < eqFrequencies.length; i++)
           if (d.deskEqGains[i] != 0)
             'equalizer=f=${eqFrequencies[i]}:t=o:w=1:g=${d.deskEqGains[i].toStringAsFixed(1)}',
       ];
-      await native.setProperty(
-          'af', parts.isEmpty ? '' : 'lavfi=[${parts.join(',')}]');
+      final af = (!d.deskEqEnabled || bands.isEmpty)
+          ? ''
+          : 'format=format=floatp,lavfi=[${bands.join(',')}]';
+      await native.setProperty('af', af);
     } catch (e) {
       debugPrint('イコライザーを設定できませんでした: $e');
+    }
+    try {
+      await native.setProperty('volume-gain',
+          d.deskEqEnabled ? d.deskEqPreamp.toStringAsFixed(1) : '0');
+    } catch (_) {
+      // 古い mpv には volume-gain が無い。その時はプリアンプなし
+    }
+  }
+
+  // ---------- 開けない曲が続いた時の安全装置 ----------
+  // 曲が次々に一瞬で飛ぶ（＝開けずに次へ進んでいる）時は、イコライザーを止めて
+  // 飛ばし始めた曲から再生し直す。
+  DateTime _lastChange = DateTime.now();
+  DateTime _userSkip = DateTime.fromMillisecondsSinceEpoch(0);
+  int _quickSkips = 0;
+  int _firstQuickIndex = -1;
+
+  /// イコライザーを自動で止めた時の知らせ（画面に出す）
+  final ValueNotifier<String?> warning = ValueNotifier(null);
+
+  void _watchSkips() {
+    final now = DateTime.now();
+    final quick = now.difference(_lastChange) < const Duration(milliseconds: 1500);
+    final byUser = now.difference(_userSkip) < const Duration(milliseconds: 1500);
+    _lastChange = now;
+    if (!quick || byUser || !playing) {
+      _quickSkips = 0;
+      _firstQuickIndex = _index; // この曲から飛び始めたかもしれない
+      return;
+    }
+    _quickSkips++;
+    if (_quickSkips < 3) return;
+    _quickSkips = 0;
+    final back = _firstQuickIndex;
+    if (UserData.instance.deskEqEnabled) {
+      UserData.instance.saveDeskEq(enabled: false);
+      applyEq();
+      warning.value = '曲を開けなかったため、イコライザーをオフにしました';
+      if (back >= 0) _mpv.jump(back);
+    } else {
+      _mpv.pause();
+      warning.value = '曲を開けないファイルが続いたため、一時停止しました';
     }
   }
 

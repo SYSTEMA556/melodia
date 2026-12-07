@@ -114,11 +114,20 @@ class _DesktopShellState extends State<DesktopShell> {
     HardwareKeyboard.instance.addHandler(_globalKey);
     store.addListener(_refresh);
     data.addListener(_refresh);
+    player.warning.addListener(_showWarning);
+  }
+
+  void _showWarning() {
+    final w = player.warning.value;
+    if (w == null || !mounted) return;
+    deskToast(context, w);
+    player.warning.value = null;
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_globalKey);
+    player.warning.removeListener(_showWarning);
     store.removeListener(_refresh);
     data.removeListener(_refresh);
     search.dispose();
