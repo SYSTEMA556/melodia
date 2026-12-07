@@ -1,4 +1,4 @@
-name: Build APK
+name: Build Android & Windows
 
 on:
   push:
@@ -9,7 +9,8 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  # ---------------- Android ----------------
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,9 +68,58 @@ jobs:
           name: melodia-apk
           path: melodia.apk
 
-      - name: リリースに apk を置く
+  # ---------------- Windows ----------------
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # windows フォルダを生成し、窓の題名と大きさだけ書き換える
+      - name: Windows プロジェクトを生成
+        shell: pwsh
+        run: |
+          flutter create --platforms=windows --org com.systema556 --project-name melodia .
+          $main = 'windows/runner/main.cpp'
+          (Get-Content $main) `
+            -replace 'L"melodia"', 'L"Melodia"' `
+            -replace 'Win32Window::Size size\(1280, 720\)', 'Win32Window::Size size(1440, 900)' |
+            Set-Content $main
+
+      - run: flutter pub get
+      - run: flutter build windows --release
+
+      - name: zip にまとめる
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath melodia-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melodia-windows
+          path: melodia-windows.zip
+
+  # ---------------- Releases に置く ----------------
+  release:
+    needs: [android, windows]
+    # Windows 版が失敗しても、Android 版だけは出す
+    if: ${{ !cancelled() && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: リリースに置く
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Melodia build ${{ github.run_number }}
-          files: melodia.apk
+          fail_on_unmatched_files: false
+          files: |
+            dist/melodia.apk
+            dist/melodia-windows.zip

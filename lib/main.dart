@@ -1,7 +1,10 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'beat.dart';
+import 'desktop/desktop_app.dart';
 import 'library_store.dart';
 import 'player.dart';
 import 'screens/home.dart';
@@ -14,6 +17,11 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Windows は PC 用の画面で起動
+  if (Platform.isWindows) {
+    await runDesktop();
+    return;
+  }
   await UserData.instance.init();
   // 通知・Bluetooth・Android Auto との接続もここで行う
   await PlayerController.instance.init(notificationColor: accent);

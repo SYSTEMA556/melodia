@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'desktop/desktop_library.dart';
 import 'models.dart';
 
 class LyricLine {
@@ -56,6 +57,15 @@ class LyricsLoader {
         return (LyricsResult.found, lyrics);
       } on FileSystemException {
         return (LyricsResult.noAccess, null);
+      }
+    }
+    // Windows 版は、曲のタグに埋め込まれた歌詞も読む
+    if (Platform.isWindows) {
+      final text = await DesktopLibrary.embeddedLyrics(song.path);
+      if (text != null) {
+        final lyrics = parse(text);
+        _cache[song.id] = lyrics;
+        return (LyricsResult.found, lyrics);
       }
     }
     _cache[song.id] = null;

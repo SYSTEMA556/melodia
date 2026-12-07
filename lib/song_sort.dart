@@ -6,6 +6,7 @@ enum SongSortKey {
   title('タイトル', false),
   artist('アーティスト', false),
   album('アルバム名', false),
+  genre('ジャンル', false),
   albumAdded('アルバム追加日', true),
   dateAdded('曲の追加日', true),
   playCount('再生回数', true),
@@ -36,6 +37,7 @@ enum SongSortKey {
       case title:
       case artist:
       case album:
+      case genre:
       case folder:
         return desc ? 'Z→A' : 'A→Z';
       case albumAdded:
@@ -102,6 +104,14 @@ List<Song> sortSongs(List<Song> songs, SongSortKey key, bool desc) {
         if (c != 0) return c;
         final id = a.albumId.compareTo(b.albumId);
         return id != 0 ? id : _inAlbum(a, b);
+      });
+    case SongSortKey.genre:
+      list.sort((a, b) {
+        if (a.genre.isEmpty != b.genre.isEmpty) return a.genre.isEmpty ? 1 : -1;
+        final c = _text(a.genre, b.genre) * dir;
+        if (c != 0) return c;
+        final ar = _text(a.artist, b.artist);
+        return ar != 0 ? ar : _text(a.title, b.title);
       });
     case SongSortKey.albumAdded:
       // アルバムごとにまとめ、アルバムの追加日で並べる（中は曲順のまま）
@@ -179,6 +189,8 @@ String sortDetail(Song s, SongSortKey key) {
       if (s.year > 0) parts.add('${s.year}');
     case SongSortKey.size:
       if (s.sizeLabel.isNotEmpty) parts.add(s.sizeLabel);
+    case SongSortKey.genre:
+      if (s.genre.isNotEmpty) parts.add(s.genre);
     case SongSortKey.album:
     case SongSortKey.albumAdded:
     case SongSortKey.folder:

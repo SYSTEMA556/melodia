@@ -8,14 +8,18 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'desktop/desktop_library.dart';
 import 'models.dart';
 
 /// Kotlin 側（MainActivity）との窓口
 class NativeLibrary {
   static const _ch = MethodChannel('melodia/library');
 
-  static Future<bool> hasAudioPermission() async =>
-      await _ch.invokeMethod<bool>('hasAudioPermission') ?? false;
+  static bool get _desktop => Platform.isWindows;
+
+  static Future<bool> hasAudioPermission() async => _desktop
+      ? true
+      : await _ch.invokeMethod<bool>('hasAudioPermission') ?? false;
 
   static Future<bool> requestAudioPermission() async =>
       await _ch.invokeMethod<bool>('requestAudioPermission') ?? false;
@@ -28,27 +32,41 @@ class NativeLibrary {
 
   static Future<String?> artwork(
           {required int songId, required int albumId, int size = 512}) =>
-      _ch.invokeMethod<String>(
-          'artwork', {'songId': songId, 'albumId': albumId, 'size': size});
+      _desktop
+          ? DesktopLibrary.artwork(songId: songId, albumId: albumId)
+          : _ch.invokeMethod<String>('artwork',
+              {'songId': songId, 'albumId': albumId, 'size': size});
 
-  static Future<bool> hasAllFilesAccess() async =>
-      await _ch.invokeMethod<bool>('hasAllFilesAccess') ?? false;
+  static Future<bool> hasAllFilesAccess() async => _desktop
+      ? true
+      : await _ch.invokeMethod<bool>('hasAllFilesAccess') ?? false;
 
   static Future<void> requestAllFilesAccess() =>
       _ch.invokeMethod('requestAllFilesAccess');
 
   /// 曲の startMs から lengthMs ぶんの低音の強さと BPM を求める（端末内で計算）
   static Future<Map<dynamic, dynamic>?> analyzeBeats(
-          {required int songId, required int startMs, int lengthMs = 30000}) =>
-      _ch.invokeMethod<Map<dynamic, dynamic>>('analyzeBeats',
-          {'songId': songId, 'startMs': startMs, 'lengthMs': lengthMs});
+          {required int songId, required int startMs, int lengthMs = 30000}) async =>
+      _desktop
+          ? null // BPM の分析は Android 版だけ
+          : _ch.invokeMethod<Map<dynamic, dynamic>>('analyzeBeats',
+              {'songId': songId, 'startMs': startMs, 'lengthMs': lengthMs});
 
   /// 端末から曲を削除（Android 11 以降はシステムの確認画面が出る）
-  static Future<bool> deleteSongs(List<int> ids) async =>
-      await _ch.invokeMethod<bool>('deleteSongs', {'ids': ids}) ?? false;
+  static Future<bool> deleteSongs(List<int> ids) async {
+    if (_desktop) {
+      // Windows はごみ箱へ移す
+      final paths = [
+        for (final id in ids) LibraryStore.instance.songById(id)?.path
+      ].whereType<String>().toList();
+      return DesktopLibrary.recycle(paths);
+    }
+    return await _ch.invokeMethod<bool>('deleteSongs', {'ids': ids}) ?? false;
+  }
 
-  static Future<void> clearArtworkCache() =>
-      _ch.invokeMethod('clearArtworkCache');
+  static Future<void> clearArtworkCache() => _desktop
+      ? DesktopLibrary.clearArtwork()
+      : _ch.invokeMethod('clearArtworkCache');
 }
 
 /// ジャケット画像のパスをメモしておく（同じ画像を何度も取りに行かない）
@@ -140,6 +158,13 @@ class LibraryStore extends ChangeNotifier {
     status = LibraryStatus.loading;
     notifyListeners();
     try {
+      if (Platform.isWindows) {
+        await _loadDesktop();
+        _loading = null;
+        completer.complete();
+        notifyListeners();
+        return;
+      }
       var ok = await NativeLibrary.hasAudioPermission();
       if (!ok && askPermission) {
         ok = await NativeLibrary.requestAudioPermission();
@@ -162,6 +187,20 @@ class LibraryStore extends ChangeNotifier {
     _loading = null;
     completer.complete();
     notifyListeners();
+  }
+
+  /// Windows：前回の索引ですぐ一覧を出し、その後フォルダを調べ直す
+  Future<void> _loadDesktop() async {
+    final cached = await DesktopLibrary.loadIndex();
+    if (cached.isNotEmpty) {
+      _build(cached.map(Song.fromMap).toList());
+      status = LibraryStatus.ready;
+      notifyListeners();
+    }
+    final raw = await DesktopLibrary.scan(UserData.instance.musicFolders);
+    _build(raw.map(Song.fromMap).toList());
+    fromCache = false;
+    status = LibraryStatus.ready;
   }
 
   Future<File> _cacheFile() async {
@@ -295,7 +334,7 @@ class LibraryStore extends ChangeNotifier {
       }
     }
     UserData.instance.forgetSongs(gone);
-    unawaited(_saveCache(_rawOf(songs)));
+    if (!Platform.isWindows) unawaited(_saveCache(_rawOf(songs)));
     notifyListeners();
     return true;
   }
@@ -350,6 +389,26 @@ class UserData extends ChangeNotifier {
   final Map<int, double> bpms = {};
   Timer? _bpmSaveTimer;
 
+  // ----- Windows 版の設定 -----
+  /// 曲を探すフォルダ
+  List<String> musicFolders = [];
+
+  /// 音量 0〜100
+  double desktopVolume = 70;
+
+  /// 表の列の幅・表示する列
+  Map<String, double> columnWidths = {};
+  Set<String> hiddenColumns = {};
+
+  /// 10バンドのイコライザー（dB）とプリアンプ
+  bool deskEqEnabled = false;
+  String deskEqPreset = 'フラット';
+  List<double> deskEqGains = List.filled(10, 0);
+  double deskEqPreamp = 0;
+
+  /// 0=システムに合わせる 1=ライト 2=ダーク
+  int desktopTheme = 0;
+
   /// 再生画面の背景をゆっくり動かす（拍とは関係なし）
   bool ambientMotion = true;
 
@@ -379,6 +438,22 @@ class UserData extends ChangeNotifier {
       });
       final bp = jsonDecode(_prefs.getString('bpms') ?? '{}') as Map;
       bp.forEach((k, v) => bpms[int.parse(k as String)] = (v as num).toDouble());
+      if (Platform.isWindows) {
+        final home = Platform.environment['USERPROFILE'] ?? 'C:\\Users\\Public';
+        musicFolders = _prefs.getStringList('musicFolders') ?? ['$home\\Music'];
+        desktopVolume = _prefs.getDouble('desktopVolume') ?? 70;
+        final cw = jsonDecode(_prefs.getString('columnWidths') ?? '{}') as Map;
+        cw.forEach((k, v) => columnWidths[k as String] = (v as num).toDouble());
+        hiddenColumns = (_prefs.getStringList('hiddenColumns') ??
+                ['genre', 'year', 'bitrate', 'size', 'added', 'bpm'])
+            .toSet();
+        deskEqEnabled = _prefs.getBool('deskEqEnabled') ?? false;
+        deskEqPreset = _prefs.getString('deskEqPreset') ?? 'フラット';
+        final g = _prefs.getStringList('deskEqGains');
+        if (g != null && g.length == 10) deskEqGains = g.map(double.parse).toList();
+        deskEqPreamp = _prefs.getDouble('deskEqPreamp') ?? 0;
+        desktopTheme = _prefs.getInt('desktopTheme') ?? 0;
+      }
       ambientMotion = _prefs.getBool('ambientMotion') ?? true;
       bpmAnalysis = _prefs.getBool('bpmAnalysis') ?? false;
       eqEnabled = _prefs.getBool('eqEnabled') ?? false;
@@ -499,6 +574,48 @@ class UserData extends ChangeNotifier {
     final before = bpms.length;
     bpms.removeWhere((id, _) => !existing.contains(id));
     if (bpms.length != before) _saveBpms();
+  }
+
+  // ----- Windows 版の設定の保存 -----
+  void setMusicFolders(List<String> folders) {
+    musicFolders = folders;
+    _prefs.setStringList('musicFolders', folders);
+    notifyListeners();
+  }
+
+  void setDesktopVolume(double v) {
+    desktopVolume = v;
+    _prefs.setDouble('desktopVolume', v);
+  }
+
+  void setColumnWidth(String id, double w) {
+    columnWidths[id] = w;
+    _prefs.setString('columnWidths', jsonEncode(columnWidths));
+  }
+
+  void toggleColumn(String id) {
+    if (!hiddenColumns.remove(id)) hiddenColumns.add(id);
+    _prefs.setStringList('hiddenColumns', hiddenColumns.toList());
+    notifyListeners();
+  }
+
+  void saveDeskEq({bool? enabled, String? preset, List<double>? gains, double? preamp}) {
+    if (enabled != null) deskEqEnabled = enabled;
+    if (preset != null) deskEqPreset = preset;
+    if (gains != null) deskEqGains = gains;
+    if (preamp != null) deskEqPreamp = preamp;
+    _prefs.setBool('deskEqEnabled', deskEqEnabled);
+    _prefs.setString('deskEqPreset', deskEqPreset);
+    _prefs.setStringList(
+        'deskEqGains', deskEqGains.map((e) => e.toString()).toList());
+    _prefs.setDouble('deskEqPreamp', deskEqPreamp);
+    notifyListeners();
+  }
+
+  void setDesktopTheme(int v) {
+    desktopTheme = v;
+    _prefs.setInt('desktopTheme', v);
+    notifyListeners();
   }
 
   void setAmbientMotion(bool on) {

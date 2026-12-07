@@ -1,6 +1,8 @@
 /// 曲・アルバム・アーティスト・プレイリストのデータ型。
 library;
 
+import 'dart:io' show Platform;
+
 const unknownArtist = '不明なアーティスト';
 const unknownAlbum = '不明なアルバム';
 
@@ -53,7 +55,7 @@ class Song {
     final path = s('path');
     var title = s('title');
     if (title.isEmpty) {
-      final name = path.split('/').last;
+      final name = path.split(RegExp(r'[\\/]')).last;
       final dot = name.lastIndexOf('.');
       title = dot > 0 ? name.substring(0, dot) : name;
     }
@@ -81,7 +83,10 @@ class Song {
     );
   }
 
-  Uri get uri => Uri.parse('content://media/external/audio/media/$id');
+  /// 再生に使う場所（Android は端末のライブラリ、Windows はファイルそのもの）
+  Uri get uri => Platform.isWindows
+      ? Uri.file(path)
+      : Uri.parse('content://media/external/audio/media/$id');
 
   /// アルバムの並び・表示で使うアーティスト名
   String get displayAlbumArtist =>
@@ -91,18 +96,18 @@ class Song {
 
   /// 曲が入っているフォルダ
   String get folder {
-    final i = path.lastIndexOf('/');
+    final i = path.lastIndexOf(Platform.isWindows ? '\\' : '/');
     return i > 0 ? path.substring(0, i) : '';
   }
 
   String get folderName {
     final f = folder;
-    final i = f.lastIndexOf('/');
+    final i = f.lastIndexOf(Platform.isWindows ? '\\' : '/');
     return i >= 0 ? f.substring(i + 1) : f;
   }
 
   String get fileName {
-    final i = path.lastIndexOf('/');
+    final i = path.lastIndexOf(Platform.isWindows ? '\\' : '/');
     return i >= 0 ? path.substring(i + 1) : path;
   }
 
