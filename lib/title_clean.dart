@@ -4,7 +4,7 @@ library;
 /// 既定の正規表現：
 ///   (ディスク番号-)? 曲番号 そのあとに 区切り（- . _ や空白）
 /// 例）"002 Touch Me" "01  How'd Ja" "003-ビビビビ" "002-12 ルー=ガルーガール"
-const defaultTitlePattern = r'^(?:\d{1,3}[-.])?(\d{1,3})(?:\s*[-._]\s*|\s+)';
+const defaultTitlePattern = r'^(?:(\d{1,3})[-.])?(\d{1,3})(?:\s*[-._]\s*|\s+)';
 
 /// [fromFileName] … タグに曲名が無く、ファイル名から作った曲名か
 /// [track] … タグの曲番号（無ければ 0）
@@ -14,6 +14,7 @@ const defaultTitlePattern = r'^(?:\d{1,3}[-.])?(\d{1,3})(?:\s*[-._]\s*|\s+)';
 ///  ・ファイル名から作った曲名
 ///  ・番号が 0 で始まる（"01" "002"）
 ///  ・2桁以上の番号がタグの曲番号と同じ
+///  ・「002-12 」「1-05 」のようにディスク番号と2桁の曲番号が並んでいる
 /// 自分で書いた正規表現の時は、そのまま当てはめる。
 String cleanTitle(
   String title, {
@@ -34,9 +35,11 @@ String cleanTitle(
   if (rest.isEmpty) return title; // 番号だけの曲名は残す
 
   if (pattern == defaultTitlePattern) {
-    final digits = m.groupCount >= 1 ? (m.group(1) ?? '') : '';
+    final disc = m.group(1);
+    final digits = m.group(2) ?? '';
     final n = int.tryParse(digits);
     final ok = fromFileName ||
+        (disc != null && digits.length >= 2) || // 「1-05」「002-12」（「2.5 …」は除く）
         digits.startsWith('0') ||
         (digits.length >= 2 && n != null && n == track);
     if (!ok) return title;

@@ -179,6 +179,8 @@ void main() {
     expect(c("'97"), "'97");
     expect(c('#1'), '#1');
     expect(c('1999'), '1999');
+    expect(c('2.5 Dimension'), '2.5 Dimension');
+    expect(c('1-05 Song'), 'Song');
     // ファイル名から作った曲名なら1桁でも取り除く
     expect(c('7 Rings', file: true), 'Rings');
     // 自分で書いた正規表現
