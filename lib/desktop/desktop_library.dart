@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../library_store.dart';
+import 'text_fix.dart';
 
 /// 文字列から毎回同じ数字を作る（ファイルのパス → 曲ID など）。FNV-1a 方式。
 int stableId(String s) {
@@ -18,6 +19,9 @@ int stableId(String s) {
   }
   return h & 0x1FFFFFFFFFFFFF; // 正の数に収める
 }
+
+/// 索引の形式。タグの読み方を直した時に上げると、全曲を読み直す
+const _indexVersion = 2;
 
 const _audioExtensions = {
   '.mp3', '.flac', '.m4a', '.mp4', '.aac', '.ogg', '.opus', '.wav',
@@ -95,6 +99,7 @@ class DesktopLibrary {
       final todo = <String>[
         for (final e in found.entries)
           if (_index[e.key] == null ||
+              _index[e.key]!['v'] != _indexVersion ||
               _index[e.key]!['m'] != e.value[0] ||
               _index[e.key]!['s'] != e.value[1])
             e.key
@@ -113,6 +118,7 @@ class DesktopLibrary {
             final path = m['p'] as String;
             final stat = found[path]!;
             final old = _index[path];
+            m['v'] = _indexVersion;
             m['m'] = stat[0];
             m['s'] = stat[1];
             // 「追加日」は最初に見つけた時（初回はファイルの更新日時）
@@ -291,7 +297,7 @@ Future<(Uint8List, String)?> _artInBackground(String path) =>
 Future<String?> _lyricsInBackground(String path) => Isolate.run(() {
       final m = readMetadata(File(path), getImage: false);
       final l = m.lyrics;
-      return (l == null || l.trim().isEmpty) ? null : l;
+      return (l == null || l.trim().isEmpty) ? null : fixTagText(l);
     });
 
 /// フォルダの中の曲ファイルを (パス, 更新日時ms, サイズ) で返す
@@ -338,12 +344,13 @@ List<Map<String, dynamic>> _parseBatch(List<String> paths) {
     final m = <String, dynamic>{'p': p};
     try {
       final md = readMetadata(File(p), getImage: false);
-      m['t'] = md.title?.trim() ?? '';
-      m['a'] = md.artist?.trim() ?? '';
-      m['al'] = md.album?.trim() ?? '';
-      m['aa'] = md.albumArtist?.trim() ?? '';
+      // 文字化け（逆向き UTF-16・Shift_JIS）を直しながら読む
+      m['t'] = fixTagText(md.title ?? '');
+      m['a'] = fixTagText(md.artist ?? '');
+      m['al'] = fixTagText(md.album ?? '');
+      m['aa'] = fixTagText(md.albumArtist ?? '');
       try {
-        m['g'] = md.genres.isNotEmpty ? md.genres.first.trim() : '';
+        m['g'] = md.genres.isNotEmpty ? fixTagText(md.genres.first) : '';
       } catch (_) {
         m['g'] = '';
       }

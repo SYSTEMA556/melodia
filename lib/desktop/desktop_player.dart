@@ -84,7 +84,10 @@ class DesktopPlayer extends ChangeNotifier {
       _smtcStatus();
       notifyListeners();
     });
-    _mpv.stream.position.listen((p) => position.value = p);
+    _mpv.stream.position.listen((p) {
+      position.value = p;
+      _recordIfNeeded();
+    });
     _mpv.stream.duration.listen((d) {
       duration = d;
       _smtcTimeline();
@@ -127,7 +130,9 @@ class DesktopPlayer extends ChangeNotifier {
     }
   }
 
-  Media _media(Song s) => Media(s.uri.toString(), extras: {'id': s.id});
+  /// mpv には Windows のパスをそのまま渡す
+  /// （file:/// の形にすると日本語が %E3%… になり、開けずに次の曲へ飛んでしまう）
+  Media _media(Song s) => Media(s.path, extras: {'id': s.id});
 
   void _onPlaylist(Playlist p) {
     final store = LibraryStore.instance;
@@ -150,9 +155,15 @@ class DesktopPlayer extends ChangeNotifier {
 
   static final Song _placeholder = Song.fromMap(const {'id': -1, 'title': ''});
 
+  /// 再生回数は「ちゃんと聴いた」時だけ数える：
+  /// 30秒、または曲の半分（短い曲）まで再生したら1回
   void _recordIfNeeded() {
     final s = current;
     if (s == null || !playing || _recordedId == s.id) return;
+    final len = duration > Duration.zero ? duration : s.duration;
+    var need = const Duration(seconds: 30);
+    if (len > Duration.zero && len ~/ 2 < need) need = len ~/ 2;
+    if (position.value < need) return;
     _recordedId = s.id;
     UserData.instance.recordPlay(s.id);
   }

@@ -491,6 +491,15 @@ class UserData extends ChangeNotifier {
 
   int playCount(int id) => playCounts[id] ?? 0;
 
+  /// 再生回数と「最近再生した」をすべて消す
+  void resetPlayStats() {
+    playCounts.clear();
+    recent.clear();
+    _prefs.setString('playCounts', '{}');
+    _prefs.setStringList('recent', []);
+    notifyListeners();
+  }
+
   List<int> get mostPlayed {
     final entries = playCounts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));

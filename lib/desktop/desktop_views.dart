@@ -861,6 +861,36 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   label: const Text('読み直す'),
                 ),
               ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: Text('再生回数と「最近再生した曲」',
+                      style: TextStyle(fontSize: 13, color: p.panelText)),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (d) => AlertDialog(
+                        title: const Text('再生回数をリセットしますか？'),
+                        content: const Text('すべての曲の再生回数と「最近再生した曲」を消します。'
+                            'お気に入り・プレイリストはそのままです。'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.of(d).pop(false),
+                              child: const Text('キャンセル')),
+                          FilledButton(
+                              onPressed: () => Navigator.of(d).pop(true),
+                              child: const Text('リセット')),
+                        ],
+                      ),
+                    );
+                    if (ok == true) data.resetPlayStats();
+                  },
+                  icon: const Icon(Icons.restart_alt_rounded),
+                  label: const Text('リセット…'),
+                ),
+              ]),
               const Divider(height: 28),
               const Text('見た目', style: TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melodia/beat.dart';
+import 'package:melodia/desktop/text_fix.dart';
 import 'package:melodia/library_store.dart';
 import 'package:melodia/lyrics.dart';
 import 'package:melodia/models.dart';
@@ -131,5 +132,33 @@ void main() {
     expect(sortSongs(list, SongSortKey.bpm, true).map((s) => s.id), [2, 1, 3]);
     expect(sortSongs(list, SongSortKey.bpm, false).map((s) => s.id), [1, 2, 3]);
     data.bpms.clear();
+  });
+
+  // UTF-16BE をリトルエンディアンとして読んでしまった文字列を作る
+  String asSwapped(String x) => String.fromCharCodes([
+        0xFFFE,
+        for (final c in x.codeUnits) ((c & 0xFF) << 8) | (c >> 8),
+      ]);
+
+  // Shift_JIS のバイト列を Latin-1 として読んでしまった文字列
+  String asLatin1(List<int> sjisBytes) => String.fromCharCodes(sjisBytes);
+
+  test('文字化けの修正：逆向き UTF-16', () {
+    expect(fixTagText(asSwapped('鮎川麻弥')), '鮎川麻弥');
+    expect(fixTagText(asSwapped('東方Project')), '東方Project');
+    expect(fixTagText(asSwapped('ROMANTIST')), 'ROMANTIST');
+  });
+
+  test('文字化けの修正：Shift_JIS', () {
+    // 「アニメ」「序 (Help)」の Shift_JIS
+    expect(fixTagText(asLatin1([0x83, 0x41, 0x83, 0x6A, 0x83, 0x81])), 'アニメ');
+    expect(fixTagText(asLatin1([0x8F, 0x98, 0x20, 0x28, 0x48, 0x65, 0x6C, 0x70, 0x29])),
+        '序 (Help)');
+  });
+
+  test('文字化けの修正：正しい文字列はそのまま', () {
+    for (final x in ['鮎川麻弥', 'Mötley Crüe', 'Beyoncé', 'Sigur Rós', 'けいおん！', 'Rainy 2·4·6']) {
+      expect(fixTagText(x), x);
+    }
   });
 }
