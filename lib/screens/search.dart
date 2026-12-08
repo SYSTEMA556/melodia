@@ -51,7 +51,26 @@ class _SearchScreenState extends State<SearchScreen> {
                     SearchBarField(onChanged: (v) => setState(() => query = v)),
               ),
             ),
-            if (q.isEmpty)
+            // 何も入力していない時は「ジャンルから探す」のタイル
+            if (q.isEmpty && store.genres.isNotEmpty) ...[
+              const SliverToBoxAdapter(child: SectionTitle('ジャンルから探す')),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                sliver: SliverGrid(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.6,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, i) => _GenreTile(entry: _genres(store)[i]),
+                    childCount: _genres(store).length,
+                  ),
+                ),
+              ),
+            ],
+            if (q.isEmpty && store.genres.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
@@ -131,6 +150,79 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             SliverToBoxAdapter(child: SizedBox(height: bottomGap(context))),
           ],
+      ),
+    );
+  }
+}
+
+
+/// 曲の多いジャンルから順に
+List<MapEntry<String, List<Song>>> _genres(LibraryStore store) =>
+    store.genres.entries.toList()..sort((a, b) => b.value.length.compareTo(a.value.length));
+
+/// ジャンルのタイル：ジャンル名から決まる色のグラデーションに、
+/// 代表曲のジャケットを斜めに傾けて添える（Apple Music の「カテゴリ」風）
+class _GenreTile extends StatelessWidget {
+  final MapEntry<String, List<Song>> entry;
+  const _GenreTile({required this.entry});
+
+  static const _palettes = [
+    [Color(0xFFFF5F6D), Color(0xFFFFC371)],
+    [Color(0xFF4568DC), Color(0xFFB06AB3)],
+    [Color(0xFF11998E), Color(0xFF38EF7D)],
+    [Color(0xFFFC466B), Color(0xFF3F5EFB)],
+    [Color(0xFFF7971E), Color(0xFFFFD200)],
+    [Color(0xFF8E2DE2), Color(0xFF4A00E0)],
+    [Color(0xFF00B4DB), Color(0xFF0083B0)],
+    [Color(0xFFEE0979), Color(0xFFFF6A00)],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final name = entry.key;
+    final colors = _palettes[name.codeUnits.fold<int>(0, (a, c) => a + c) % _palettes.length];
+    return Pressable(
+      scale: 0.96,
+      onTap: () => AppNav.push(context, SongListScreen(title: name, songs: () => entry.value)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: colors,
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -14,
+                bottom: -10,
+                child: Transform.rotate(
+                  angle: 0.42,
+                  child: ArtworkView(song: entry.value.first, size: 70, radius: 6, shadow: true, resolution: 200),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, height: 1.15)),
+                    const Spacer(),
+                    Text('${entry.value.length}曲',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

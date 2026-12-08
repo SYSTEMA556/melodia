@@ -179,6 +179,15 @@ void main() {
       pc.debugSetCurrent(null);
       AppNav.currentTab.value = 0;
       await t.pumpWidget(const MelodiaApp());
+      // 見本のジャケットを先に読み込んでおく（画像が間に合わないのを防ぐ）
+      final ctx = t.element(find.byType(HomeShell));
+      await t.runAsync(() async {
+        for (var i = 0; i < 10; i++) {
+          final f = File('${Directory.current.path}/test/fixtures/art_$i.png');
+          await precacheImage(FileImage(f), ctx);
+          await precacheImage(ResizeImage(FileImage(f), width: 300), ctx);
+        }
+      });
       await shot(t, '01_home$suffix');
 
       AppNav.currentTab.value = 1;
@@ -200,6 +209,11 @@ void main() {
 
       openNowPlaying(t.element(find.byType(HomeShell)));
       await shot(t, '07_now_playing$suffix');
+      // キュー
+      await t.tap(find.byIcon(Icons.format_list_bulleted_rounded).last);
+      await shot(t, '08_queue$suffix');
+      Navigator.of(t.element(find.byType(NowPlayingScreen))).pop();
+      await settle(t);
 
       // 後片付け（次のテストのため）
       pc.debugSetCurrent(null);

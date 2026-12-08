@@ -201,8 +201,9 @@ class BlurredArtwork extends StatelessWidget {
                     ),
                   ),
                 )
-              : SizedBox.expand(
+              : ClipRect(
                   key: ValueKey(path),
+                  child: SizedBox.expand(
                   child: ImageFiltered(
                     imageFilter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
                     child: Transform.scale(
@@ -213,6 +214,7 @@ class BlurredArtwork extends StatelessWidget {
                           cacheWidth: 300),
                     ),
                   ),
+                ),
                 ),
         );
       },

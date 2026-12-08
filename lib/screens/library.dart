@@ -213,11 +213,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
         children: [
           for (final (icon, label, page) in items)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: ActionChip(
-                avatar: Icon(icon, size: 18, color: accent),
-                label: Text(label),
-                onPressed: () => AppNav.push(context, page()),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Pressable(
+                onTap: () => AppNav.push(context, page()),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(icon, size: 17, color: accent),
+                    const SizedBox(width: 6),
+                    Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
               ),
             ),
         ],
@@ -621,7 +631,9 @@ class _AlbumHeader extends StatelessWidget {
                 ),
               ),
             );
-        return Stack(
+        // ぼかした画像は拡大して描くので、ヘッダーの外にはみ出さないよう切り取る
+        return ClipRect(
+          child: Stack(
           fit: StackFit.expand,
           children: [
             // 背景：ぼかしたジャケット → 下は画面の色へ溶ける
@@ -693,6 +705,7 @@ class _AlbumHeader extends StatelessWidget {
               ]),
             ),
           ],
+          ),
         );
       }),
     );
