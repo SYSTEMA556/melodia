@@ -4,6 +4,7 @@ import '../library_store.dart';
 import '../models.dart';
 import '../player.dart';
 import '../theme.dart';
+import '../design.dart';
 import '../widgets.dart';
 import 'library.dart';
 import 'playlists.dart';
@@ -39,12 +40,10 @@ class _SearchScreenState extends State<SearchScreen> {
     final songs = store.search(query).take(60).toList();
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: CustomScrollView(
+      body: CustomScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
-            const SliverToBoxAdapter(child: LargeTitle('検索')),
+            const LargeTitleHeader(title: '検索'),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -130,9 +129,8 @@ class _SearchScreenState extends State<SearchScreen> {
                       style: TextStyle(color: subtleColor(context))),
                 ),
               ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            SliverToBoxAdapter(child: SizedBox(height: bottomGap(context))),
           ],
-        ),
       ),
     );
   }

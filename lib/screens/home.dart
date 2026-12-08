@@ -4,6 +4,7 @@ import '../library_store.dart';
 import '../models.dart';
 import '../player.dart';
 import '../theme.dart';
+import '../design.dart';
 import '../widgets.dart';
 import 'library.dart';
 import 'settings.dart';
@@ -16,9 +17,7 @@ class HomeScreen extends StatelessWidget {
     final store = LibraryStore.instance;
     final data = UserData.instance;
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: ListenableBuilder(
+      body: ListenableBuilder(
           listenable: Listenable.merge([store, data]),
           builder: (context, _) {
             final recentSongs = data.recent
@@ -29,15 +28,7 @@ class HomeScreen extends StatelessWidget {
             final most =
                 data.mostPlayed.map(store.songById).whereType<Song>().toList();
             final favs = store.songs.where((s) => data.isFavorite(s.id)).toList();
-            return ListView(
-              padding: const EdgeInsets.only(bottom: 24),
-              children: [
-                LargeTitle('ホーム',
-                    trailing: IconButton(
-                      icon: const Icon(Icons.settings_rounded, color: accent),
-                      onPressed: () =>
-                          AppNav.push(context, const SettingsScreen()),
-                    )),
+            final children = <Widget>[
                 _ShuffleAllCard(count: store.songs.length),
                 SectionTitle('最近追加した項目',
                     onMore: () => AppNav.push(
@@ -81,10 +72,24 @@ class HomeScreen extends StatelessWidget {
                       onMore: () => AppNav.push(context, favoritesScreen())),
                   _SongCardRow(songs: favs.take(20).toList()),
                 ],
+            ];
+            return CustomScrollView(
+              slivers: [
+                LargeTitleHeader(
+                  title: 'ホーム',
+                  actions: [
+                    HeaderButton(
+                      icon: Icons.settings_rounded,
+                      tooltip: '設定',
+                      onPressed: () => AppNav.push(context, const SettingsScreen()),
+                    ),
+                  ],
+                ),
+                SliverList.list(children: children),
+                SliverToBoxAdapter(child: SizedBox(height: bottomGap(context))),
               ],
             );
           },
-        ),
       ),
     );
   }
@@ -98,7 +103,8 @@ class _ShuffleAllCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      child: GestureDetector(
+      child: Pressable(
+        scale: 0.97,
         onTap: () => PlayerController.instance
             .playSongs(LibraryStore.instance.songs, shuffle: true),
         child: Container(
@@ -186,7 +192,7 @@ class _SongCardRow extends StatelessWidget {
         separatorBuilder: (_, __) => const SizedBox(width: 14),
         itemBuilder: (context, i) {
           final s = songs[i];
-          return GestureDetector(
+          return Pressable(
             onTap: () => PlayerController.instance.playSongs(songs, index: i),
             onLongPress: () => showSongMenu(context, s),
             child: SizedBox(
@@ -194,7 +200,7 @@ class _SongCardRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ArtworkView(song: s, size: 130, radius: 8),
+                  ArtworkView(song: s, size: 130, radius: 10, shadow: true),
                   const SizedBox(height: 6),
                   Text(s.title,
                       maxLines: 1,

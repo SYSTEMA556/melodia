@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart';
 import 'library_store.dart';
 import 'models.dart';
 import 'player.dart';
+import 'design.dart';
 import 'theme.dart';
 
 /// タブごとのナビゲーターを覚えておき、どこからでも画面を開けるようにする
@@ -112,6 +113,18 @@ class ArtworkView extends StatelessWidget {
               height: size,
               fit: BoxFit.cover,
               gaplessPlayback: true,
+              // 読み込めたらふわっと出す（パッと出て目が疲れないように）
+              frameBuilder: (context, child, frame, sync) => sync
+                  ? child
+                  : Stack(fit: StackFit.passthrough, children: [
+                      _Placeholder(size: size),
+                      AnimatedOpacity(
+                        opacity: frame == null ? 0 : 1,
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeOut,
+                        child: child,
+                      ),
+                    ]),
               // 大きな画像でもメモリを食いすぎないよう縮めて読む
               cacheWidth: custom != null ? resolution : null,
               errorBuilder: (_, __, ___) => _Placeholder(size: size),
@@ -405,14 +418,12 @@ class PlayShuffleButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = Theme.of(context).colorScheme.surfaceContainerHighest;
     Widget button(IconData icon, String label, VoidCallback onTap) => Expanded(
-          child: Material(
-            color: bg,
-            borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: songs.isEmpty ? null : onTap,
+          child: Pressable(
+            onTap: songs.isEmpty ? null : onTap,
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
               child: SizedBox(
-                height: 48,
+                height: 50,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -457,7 +468,7 @@ class AlbumCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
       onLongPress: () => showAlbumMenu(context, album),
       child: SizedBox(
@@ -465,13 +476,14 @@ class AlbumCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ArtworkView(album: album, size: width, radius: 8, resolution: 400),
-            const SizedBox(height: 6),
+            ArtworkView(album: album, size: width, radius: 10, resolution: 400, shadow: true),
+            const SizedBox(height: 8),
             Text(album.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: -0.1)),
+            const SizedBox(height: 1),
             Text(album.artist,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -853,86 +865,172 @@ class NowPlayingLink {
 // ミニプレーヤー
 // ------------------------------------------------------------
 
-class MiniPlayer extends StatelessWidget {
+class MiniPlayer extends StatefulWidget {
   const MiniPlayer({super.key});
 
   @override
+  State<MiniPlayer> createState() => _MiniPlayerState();
+}
+
+/// 下のミニプレーヤー。
+/// ・タップ／上へスワイプ … 再生画面を開く
+/// ・左右にスワイプ … 次の曲／前の曲
+/// ・下の細い線 … 再生位置
+class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateMixin {
+  final pc = PlayerController.instance;
+  late final AnimationController _icon =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
+  double _dx = 0;
+
+  @override
+  void dispose() {
+    _icon.dispose();
+    super.dispose();
+  }
+
+  void _endDrag(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    if (_dx < -70 || v < -600) {
+      Haptics.light();
+      pc.next();
+    } else if (_dx > 70 || v > 600) {
+      Haptics.light();
+      pc.previous();
+    }
+    setState(() => _dx = 0);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final pc = PlayerController.instance;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return ListenableBuilder(
       listenable: pc,
       builder: (context, _) {
         final song = pc.current;
-        if (song == null) return const SizedBox.shrink();
-        return GestureDetector(
-          onTap: () => NowPlayingLink.open(context),
-          onVerticalDragEnd: (d) {
-            if ((d.primaryVelocity ?? 0) < -200) NowPlayingLink.open(context);
-          },
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-            height: 62,
-            decoration: BoxDecoration(
-              color: dark ? const Color(0xFF242426) : const Color(0xFFF4F4F6),
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: dark ? 0.5 : 0.12),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                const SizedBox(width: 8),
-                Hero(
-                  tag: 'now-art',
-                  child: ArtworkView(
-                      song: song, size: 46, radius: 6, resolution: 160),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(song.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w500)),
-                      Text(song.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 13, color: subtleColor(context))),
-                    ],
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          child: song == null
+              ? const SizedBox(width: double.infinity)
+              : GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    Haptics.tap();
+                    NowPlayingLink.open(context);
+                  },
+                  onVerticalDragEnd: (d) {
+                    if ((d.primaryVelocity ?? 0) < -200) NowPlayingLink.open(context);
+                  },
+                  onHorizontalDragUpdate: (d) => setState(() => _dx += d.delta.dx),
+                  onHorizontalDragEnd: _endDrag,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
+                    child: AnimatedContainer(
+                      duration: Duration(milliseconds: _dx == 0 ? 250 : 0),
+                      curve: Curves.easeOutBack,
+                      transform: Matrix4.translationValues(_dx * 0.6, 0, 0),
+                      height: 60,
+                      decoration: BoxDecoration(
+                        color: dark ? Colors.white.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: dark ? 0.35 : 0.10),
+                            blurRadius: 18,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Stack(
+                          children: [
+                            Row(
+                              children: [
+                                const SizedBox(width: 8),
+                                Hero(
+                                  tag: 'now-art',
+                                  child: ArtworkView(song: song, size: 44, radius: 7, resolution: 160),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 250),
+                                    child: Column(
+                                      key: ValueKey(song.id),
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(song.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                        Text(song.artist,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(fontSize: 13, color: subtleColor(context))),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                StreamBuilder<PlayerState>(
+                                  stream: pc.player.playerStateStream,
+                                  builder: (context, snap) {
+                                    final playing = snap.data?.playing ?? false;
+                                    playing ? _icon.forward() : _icon.reverse();
+                                    return IconButton(
+                                      iconSize: 34,
+                                      tooltip: playing ? '一時停止' : '再生',
+                                      icon: AnimatedIcon(icon: AnimatedIcons.play_pause, progress: _icon),
+                                      onPressed: () {
+                                        Haptics.light();
+                                        pc.togglePlay();
+                                      },
+                                    );
+                                  },
+                                ),
+                                IconButton(
+                                  iconSize: 30,
+                                  tooltip: '次の曲',
+                                  icon: const Icon(Icons.fast_forward_rounded),
+                                  onPressed: () {
+                                    Haptics.light();
+                                    pc.next();
+                                  },
+                                ),
+                                const SizedBox(width: 2),
+                              ],
+                            ),
+                            // 再生位置の細い線
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: 2.5,
+                              child: StreamBuilder<Duration>(
+                                stream: pc.player.positionStream,
+                                builder: (context, snap) {
+                                  final dur = pc.player.duration ?? song.duration;
+                                  final p = dur.inMilliseconds <= 0
+                                      ? 0.0
+                                      : ((snap.data ?? Duration.zero).inMilliseconds / dur.inMilliseconds)
+                                          .clamp(0.0, 1.0);
+                                  return Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: FractionallySizedBox(
+                                      widthFactor: p,
+                                      child: const ColoredBox(color: accent),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                StreamBuilder<PlayerState>(
-                  stream: pc.player.playerStateStream,
-                  builder: (context, snap) {
-                    final playing = snap.data?.playing ?? false;
-                    return IconButton(
-                      iconSize: 32,
-                      icon: Icon(playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded),
-                      onPressed: pc.togglePlay,
-                    );
-                  },
-                ),
-                IconButton(
-                  iconSize: 30,
-                  icon: const Icon(Icons.fast_forward_rounded),
-                  onPressed: pc.next,
-                ),
-                const SizedBox(width: 4),
-              ],
-            ),
-          ),
         );
       },
     );

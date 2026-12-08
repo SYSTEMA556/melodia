@@ -5,6 +5,7 @@ import '../models.dart';
 import '../player.dart';
 import '../song_sort.dart';
 import '../theme.dart';
+import '../design.dart';
 import '../widgets.dart';
 import 'missing_covers.dart';
 import 'settings.dart';
@@ -65,31 +66,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final rows = _buildRows();
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: RefreshIndicator(
+      body: RefreshIndicator(
           color: accent,
+          edgeOffset: MediaQuery.paddingOf(context).top + 48,
           onRefresh: () async => setState(_resort),
           child: CustomScrollView(
             slivers: [
-              SliverToBoxAdapter(
-                child: LargeTitle('ライブラリ',
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.sort_rounded, color: accent),
-                          tooltip: '並び替え',
-                          onPressed: _openSortSheet,
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.settings_rounded,
-                              color: accent),
-                          onPressed: () =>
-                              AppNav.push(context, const SettingsScreen()),
-                        ),
-                      ],
-                    )),
+              LargeTitleHeader(
+                title: 'ライブラリ',
+                actions: [
+                  HeaderButton(icon: Icons.swap_vert_rounded, tooltip: '並び替え', onPressed: _openSortSheet),
+                  HeaderButton(
+                    icon: Icons.settings_rounded,
+                    tooltip: '設定',
+                    onPressed: () => AppNav.push(context, const SettingsScreen()),
+                  ),
+                ],
               ),
               SliverToBoxAdapter(child: _categoryChips()),
               SliverToBoxAdapter(child: _sortBar()),
@@ -98,10 +90,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 itemCount: rows.length,
                 itemBuilder: (context, i) => rows[i](context),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              SliverToBoxAdapter(child: SizedBox(height: bottomGap(context))),
             ],
           ),
-        ),
       ),
     );
   }
@@ -365,6 +356,7 @@ class FoldersScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('フォルダ')),
       body: ListView.separated(
+        padding: EdgeInsets.only(bottom: bottomGap(context)),
         itemCount: folders.length,
         separatorBuilder: (_, __) => const Divider(indent: 60),
         itemBuilder: (context, i) {
@@ -477,7 +469,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
         slivers: [
           const SliverToBoxAdapter(child: SizedBox(height: 8)),
           _albumGrid(context, albums),
-          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          SliverToBoxAdapter(child: SizedBox(height: bottomGap(context))),
         ],
       ),
     );
@@ -517,14 +509,13 @@ class AlbumDetailScreen extends StatelessWidget {
       if (album.year > 0) '${album.year}',
     ].join(' ・ ');
     final children = <Widget>[
-      const SizedBox(height: 8),
-      Center(child: EditableAlbumArt(album: album, size: 250)),
-      const SizedBox(height: 18),
+      const SizedBox(height: 4),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Text(album.title,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            style: const TextStyle(
+                fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.4, height: 1.25)),
       ),
       const SizedBox(height: 4),
       GestureDetector(
@@ -568,20 +559,142 @@ class AlbumDetailScreen extends StatelessWidget {
       children.add(const Divider(indent: 56));
     }
     children.add(Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, bottomGap(context)),
       child: Text('${songs.length}曲、${formatTotal(album.totalDuration)}',
           style: TextStyle(color: subtleColor(context))),
     ));
     return Scaffold(
-      appBar: AppBar(
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.more_horiz_rounded),
-            onPressed: () => showAlbumMenu(context, album),
-          ),
+      body: CustomScrollView(
+        slivers: [
+          _AlbumHeader(album: album),
+          SliverList.list(children: children),
         ],
       ),
-      body: ListView(children: children),
+    );
+  }
+}
+
+/// アルバム画面の上：ぼかしたジャケットを敷き、大きなジャケットを浮かべる。
+/// 下に引っぱると伸び、スクロールすると小さな題名だけが上に残る。
+class _AlbumHeader extends StatelessWidget {
+  final Album album;
+  const _AlbumHeader({required this.album});
+
+  static const _expanded = 330.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+    return SliverAppBar(
+      pinned: true,
+      stretch: true,
+      expandedHeight: _expanded,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      automaticallyImplyLeading: false,
+      flexibleSpace: LayoutBuilder(builder: (context, box) {
+        final minH = top + kToolbarHeight;
+        final maxH = top + _expanded;
+        final t = ((maxH - box.maxHeight) / (maxH - minH)).clamp(0.0, 1.0);
+        final stretch = (box.maxHeight - maxH).clamp(0.0, 400.0);
+        final collapsed = t > 0.9;
+        Widget circleButton(IconData icon, VoidCallback onTap, String tip) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Pressable(
+                onTap: onTap,
+                child: Tooltip(
+                  message: tip,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: collapsed ? Colors.transparent : Colors.black.withValues(alpha: 0.28),
+                    ),
+                    child: Icon(icon, size: 22, color: collapsed ? accent : Colors.white),
+                  ),
+                ),
+              ),
+            );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // 背景：ぼかしたジャケット → 下は画面の色へ溶ける
+            Opacity(
+              opacity: (1 - t).clamp(0.0, 1.0),
+              child: Stack(fit: StackFit.expand, children: [
+                BlurredArtwork(song: album.firstSong),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [bg.withValues(alpha: 0.0), bg.withValues(alpha: 0.15), bg],
+                      stops: const [0, 0.55, 1],
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+            // 縮んだら、すりガラスの帯
+            AnimatedOpacity(
+              opacity: collapsed ? 1 : 0,
+              duration: const Duration(milliseconds: 180),
+              child: Glass(
+                opacity: 0.8,
+                border: Border(bottom: BorderSide(color: hairline(context), width: 0.5)),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            // 大きなジャケット（引っぱると少し大きく）
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 14,
+              child: Opacity(
+                opacity: (1 - t * 1.6).clamp(0.0, 1.0),
+                child: Center(
+                  child: Transform.scale(
+                    scale: (1 - t * 0.35) * (1 + stretch / 900),
+                    alignment: Alignment.bottomCenter,
+                    child: Hero(
+                      tag: 'album-${album.id}',
+                      child: EditableAlbumArt(album: album, size: 232),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // 上の帯：戻る・題名・メニュー
+            Positioned(
+              top: top,
+              left: 0,
+              right: 0,
+              height: kToolbarHeight,
+              child: Row(children: [
+                circleButton(Icons.arrow_back_ios_new_rounded, () => Navigator.of(context).maybePop(), '戻る'),
+                Expanded(
+                  child: AnimatedOpacity(
+                    opacity: collapsed ? 1 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    child: Text(album.title,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                circleButton(Icons.more_horiz_rounded, () => showAlbumMenu(context, album), 'メニュー'),
+              ]),
+            ),
+          ],
+        );
+      }),
     );
   }
 }
@@ -599,6 +712,7 @@ class ArtistsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('アーティスト')),
       body: ListView.separated(
+        padding: EdgeInsets.only(bottom: bottomGap(context)),
         itemCount: artists.length,
         separatorBuilder: (_, __) => const Divider(indent: 84),
         itemBuilder: (context, i) {
@@ -635,7 +749,7 @@ class ArtistDetailScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
+        padding: EdgeInsets.only(bottom: bottomGap(context)),
         children: [
           LargeTitle(artist.name),
           PlayShuffleButtons(songs: artist.songs),
@@ -688,7 +802,7 @@ class _SongList extends StatelessWidget {
       );
     }
     return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: EdgeInsets.only(bottom: bottomGap(context)),
       itemCount: songs.length + 1,
       itemBuilder: (context, i) {
         if (i == 0) return PlayShuffleButtons(songs: songs);
@@ -751,6 +865,7 @@ class GenresScreen extends StatelessWidget {
               child: Text('ジャンル情報のある曲がありません',
                   style: TextStyle(color: subtleColor(context))))
           : ListView.separated(
+              padding: EdgeInsets.only(bottom: bottomGap(context)),
               itemCount: genres.length,
               separatorBuilder: (_, __) => const Divider(indent: 20),
               itemBuilder: (context, i) {

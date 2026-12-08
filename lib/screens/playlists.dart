@@ -4,6 +4,7 @@ import '../library_store.dart';
 import '../models.dart';
 import '../player.dart';
 import '../theme.dart';
+import '../design.dart';
 import '../widgets.dart';
 import 'library.dart';
 
@@ -63,19 +64,20 @@ class PlaylistsScreen extends StatelessWidget {
     ];
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: ListenableBuilder(
+      body: ListenableBuilder(
           listenable: data,
-          builder: (context, _) => ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              LargeTitle('プレイリスト',
-                  trailing: IconButton(
-                    icon: const Icon(Icons.add_rounded, color: accent),
-                    tooltip: '新規プレイリスト',
-                    onPressed: () => _create(context),
-                  )),
+          builder: (context, _) => CustomScrollView(
+            slivers: [
+              LargeTitleHeader(
+                title: 'プレイリスト',
+                actions: [
+                  HeaderButton(
+                      icon: Icons.add_rounded,
+                      tooltip: '新規プレイリスト',
+                      onPressed: () => _create(context)),
+                ],
+              ),
+              SliverList.list(children: [
               const SectionTitle('自動プレイリスト'),
               for (final (icon, color, title, songs, count) in smart)
                 ListTile(
@@ -136,9 +138,10 @@ class PlaylistsScreen extends StatelessWidget {
                   onTap: () =>
                       AppNav.push(context, PlaylistDetailScreen(playlist: p)),
                 ),
+              ]),
+              SliverToBoxAdapter(child: SizedBox(height: bottomGap(context))),
             ],
           ),
-        ),
       ),
     );
   }
@@ -256,7 +259,7 @@ class PlaylistDetailScreen extends StatelessWidget {
             ],
           ),
           body: ReorderableListView.builder(
-            padding: const EdgeInsets.only(bottom: 32),
+            padding: EdgeInsets.only(bottom: bottomGap(context)),
             header: Column(
               children: [
                 const SizedBox(height: 8),

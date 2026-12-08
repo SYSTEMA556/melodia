@@ -156,11 +156,18 @@ jobs:
           ls -la screenshots/fonts
       - run: flutter pub get
       - name: 画面を画像にする
-        run: flutter test screenshots/screens_test.dart --update-goldens || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: screenshots/shots
+        run: flutter test screenshots/screens_test.dart --update-goldens 2>&1 | tee screenshots/test.log || true
+      # 画像は screenshots ブランチに置く（取り出しやすいように）
+      - name: screenshots ブランチに置く
+        run: |
+          mkdir -p screenshots/shots
+          cp screenshots/test.log screenshots/shots/ || true
+          cd screenshots/shots
+          git init -q
+          git checkout -q -b screenshots
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.com commit -qm "screenshots ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screenshots
 
   # ---------------- Releases に置く ----------------
   release:
