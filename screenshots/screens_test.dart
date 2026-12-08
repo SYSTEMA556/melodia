@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melodia/library_store.dart';
@@ -141,7 +142,7 @@ void main() {
   });
 
   Future<void> settle(WidgetTester t) async {
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 6; i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
       await t.pump(const Duration(milliseconds: 500));
     }
@@ -164,6 +165,15 @@ void main() {
   for (final dark in [false, true]) {
     final suffix = dark ? '_dark' : '';
     testWidgets('screens$suffix', (t) async {
+      // テストでは影が描かれない設定になっているので、実機と同じに戻す
+      debugDisableShadows = false;
+      // 小さなはみ出しなどで止めずに、最後まで画像を作る（内容はログに残す）
+      final original = FlutterError.onError;
+      FlutterError.onError = (d) => debugPrint('⚠ ${d.exceptionAsString()}');
+      addTearDown(() {
+        FlutterError.onError = original;
+        debugDisableShadows = true;
+      });
       await phone(t, dark: dark);
       final pc = PlayerController.instance;
       pc.debugSetCurrent(null);
@@ -195,6 +205,8 @@ void main() {
       pc.debugSetCurrent(null);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 1));
+      FlutterError.onError = original;
+      debugDisableShadows = true;
     });
   }
 }

@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../beat.dart';
+import '../design.dart';
 import '../library_store.dart';
 import '../lyrics.dart';
 import '../models.dart';
@@ -75,15 +77,22 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                     setState(() => _drag = 0);
                   }
                 },
-          child: Transform.translate(
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.light,
+            child: Transform.translate(
             offset: Offset(0, _drag),
+            child: Transform.scale(
+            // 下へ引くと、少し小さくなりながら離れていく（カードを下ろす感じ）
+            scale: 1 - (_drag / 2400).clamp(0.0, 0.08),
+            alignment: Alignment.topCenter,
             child: ClipRRect(
               borderRadius:
-                  BorderRadius.vertical(top: Radius.circular(_drag > 0 ? 24 : 0)),
+                  BorderRadius.vertical(top: Radius.circular(_drag > 0 ? 28 : 0)),
               child: Scaffold(
                 backgroundColor: Colors.black,
                 body: Stack(
                   children: [
+                    Positioned.fill(child: _PaletteBackdrop(song: song)),
                     Positioned.fill(child: _AmbientBackground(song: song)),
                     SafeArea(
                       child: Column(
@@ -112,6 +121,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   ],
                 ),
               ),
+            ),
+            ),
             ),
           ),
         );
@@ -159,20 +170,22 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         ),
       );
 
+  // 長い曲名は横に流す（Apple Music と同じ）
   Widget _titleTexts(Song song, double t, double a) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(song.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+          Marquee(song.title,
               style: TextStyle(
                   color: Colors.white,
                   fontSize: t,
-                  fontWeight: FontWeight.w700)),
-          Text(song.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white70, fontSize: a)),
+                  letterSpacing: -0.3,
+                  fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          Marquee(song.artist,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  fontSize: a,
+                  fontWeight: FontWeight.w500)),
         ],
       );
 
@@ -239,40 +252,156 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 }
 
 /// 大きなジャケット：一時停止中は少し縮む（Apple Music と同じ動き）
-class _BigArtwork extends StatelessWidget {
+/// 大きなジャケット
+/// ・一時停止中は少し縮む（Apple Music と同じ動き）
+/// ・左右にスワイプで曲送り
+/// ・影はジャケットの色
+class _BigArtwork extends StatefulWidget {
   final Song song;
   const _BigArtwork({required this.song});
 
   @override
+  State<_BigArtwork> createState() => _BigArtworkState();
+}
+
+class _BigArtworkState extends State<_BigArtwork> {
+  double _dx = 0;
+
+  void _end(DragEndDetails d) {
+    final pc = PlayerController.instance;
+    final v = d.primaryVelocity ?? 0;
+    if (_dx < -80 || v < -700) {
+      Haptics.light();
+      pc.next();
+    } else if (_dx > 80 || v > 700) {
+      Haptics.light();
+      pc.previous();
+    }
+    setState(() => _dx = 0);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final song = widget.song;
     return LayoutBuilder(builder: (context, box) {
       final size = (box.maxWidth - 56).clamp(100.0, box.maxHeight - 24);
-      return Center(
-        child: StreamBuilder<bool>(
-          stream: PlayerController.instance.player.playingStream,
-          initialData: PlayerController.instance.player.playing,
-          builder: (context, snap) {
-            final playing = snap.data ?? false;
-            return AnimatedScale(
-              scale: playing ? 1.0 : 0.8,
-              duration: const Duration(milliseconds: 450),
-              curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
-              child: Hero(
-                tag: 'now-art',
-                child: ArtworkView(
-                  key: ValueKey(song.id),
-                  song: song,
-                  size: size.toDouble(),
-                  radius: 12,
-                  shadow: playing,
-                  resolution: 1000,
-                ),
-              ),
-            );
-          },
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragUpdate: (d) => setState(() => _dx += d.delta.dx),
+        onHorizontalDragEnd: _end,
+        child: Center(
+          child: StreamBuilder<bool>(
+            stream: PlayerController.instance.player.playingStream,
+            initialData: PlayerController.instance.player.playing,
+            builder: (context, snap) {
+              final playing = snap.data ?? false;
+              return FutureBuilder<ArtworkPalette>(
+                future: _paletteOf(song),
+                initialData: ArtworkPalette.fallback,
+                builder: (context, pal) {
+                  final glow = (pal.data ?? ArtworkPalette.fallback).vivid;
+                  return AnimatedContainer(
+                    duration: Duration(milliseconds: _dx == 0 ? 320 : 0),
+                    curve: Curves.easeOutBack,
+                    transform: Matrix4.identity()
+                      ..translateByDouble(_dx * 0.8, 0, 0, 1)
+                      ..rotateZ(_dx / 4000),
+                    transformAlignment: Alignment.bottomCenter,
+                    child: AnimatedScale(
+                      scale: playing ? 1.0 : 0.82,
+                      duration: const Duration(milliseconds: 500),
+                      curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 600),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: [
+                            BoxShadow(
+                              color: glow.withValues(alpha: playing ? 0.55 : 0.25),
+                              blurRadius: playing ? 60 : 30,
+                              spreadRadius: -6,
+                              offset: Offset(0, playing ? 26 : 12),
+                            ),
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              blurRadius: 18,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Hero(
+                          tag: 'now-art',
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 350),
+                            switchInCurve: Curves.easeOut,
+                            transitionBuilder: (c, a) => FadeTransition(
+                              opacity: a,
+                              child: ScaleTransition(
+                                  scale: Tween(begin: 0.94, end: 1.0).animate(a), child: c),
+                            ),
+                            child: ArtworkView(
+                              key: ValueKey(song.id),
+                              song: song,
+                              size: size.toDouble(),
+                              radius: 14,
+                              resolution: 1000,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
         ),
       );
     });
+  }
+}
+
+Future<ArtworkPalette> _paletteOf(Song song) async {
+  final custom = UserData.instance.customCoverForSong(song);
+  final path = custom ?? await ArtworkCache.forSong(song, size: 300);
+  return ArtworkPalette.fromFile(path);
+}
+
+/// 一番奥の背景：ジャケットから取り出した色のグラデーション（曲が変わるとゆっくり変わる）
+class _PaletteBackdrop extends StatelessWidget {
+  final Song song;
+  const _PaletteBackdrop({required this.song});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ArtworkPalette>(
+      future: _paletteOf(song),
+      builder: (context, snap) {
+        final p = snap.data ?? ArtworkPalette.fallback;
+        return TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: p.base),
+          duration: const Duration(milliseconds: 900),
+          builder: (context, base, _) => TweenAnimationBuilder<Color?>(
+            tween: ColorTween(end: p.vivid),
+            duration: const Duration(milliseconds: 900),
+            builder: (context, vivid, _) => DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(base, vivid, 0.35)!,
+                    base!,
+                    Color.lerp(base, Colors.black, 0.55)!,
+                  ],
+                  stops: const [0, 0.5, 1],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -331,13 +460,19 @@ class _ProgressBarState extends State<_ProgressBar> {
                   children: [
                     Text(formatDuration(shown),
                         style: const TextStyle(
-                            color: Colors.white60, fontSize: 12)),
+                            color: Colors.white60,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: tabularFigures)),
                     const Spacer(),
                     const _CenterInfo(),
                     const Spacer(),
                     Text('-${formatDuration(remaining.isNegative ? Duration.zero : remaining)}',
                         style: const TextStyle(
-                            color: Colors.white60, fontSize: 12)),
+                            color: Colors.white60,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: tabularFigures)),
                   ],
                 ),
               ),
@@ -356,75 +491,182 @@ class _Controls extends StatelessWidget {
   Widget build(BuildContext context) {
     final pc = PlayerController.instance;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          IconButton(
-            iconSize: 34,
-            icon: Icon(Icons.shuffle_rounded,
-                color: pc.player.shuffleModeEnabled
-                    ? Colors.white
-                    : Colors.white38),
-            onPressed: pc.toggleShuffle,
+          _Toggle(
+            icon: Icons.shuffle_rounded,
+            active: pc.player.shuffleModeEnabled,
+            tooltip: 'シャッフル',
+            onTap: pc.toggleShuffle,
           ),
-          GestureDetector(
-            onLongPressStart: (_) => pc.startScan(forward: false),
-            onLongPressEnd: (_) => pc.stopScan(),
-            onLongPressCancel: pc.stopScan,
-            child: IconButton(
-              iconSize: 50,
-              color: Colors.white,
-              icon: const Icon(Icons.fast_rewind_rounded),
-              onPressed: pc.previous,
-            ),
-          ),
-          StreamBuilder<PlayerState>(
-            stream: pc.player.playerStateStream,
-            builder: (context, snap) {
-              final playing = snap.data?.playing ?? false;
-              return IconButton(
-                iconSize: 72,
-                color: Colors.white,
-                icon: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  transitionBuilder: (c, a) =>
-                      ScaleTransition(scale: a, child: c),
-                  child: Icon(
-                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    key: ValueKey(playing),
-                    size: 72,
-                  ),
-                ),
-                onPressed: pc.togglePlay,
-              );
-            },
-          ),
-          GestureDetector(
-            onLongPressStart: (_) => pc.startScan(forward: true),
-            onLongPressEnd: (_) => pc.stopScan(),
-            onLongPressCancel: pc.stopScan,
-            child: IconButton(
-              iconSize: 50,
-              color: Colors.white,
-              icon: const Icon(Icons.fast_forward_rounded),
-              onPressed: pc.next,
-            ),
-          ),
-          IconButton(
-            iconSize: 34,
-            icon: Icon(
-              pc.player.loopMode == LoopMode.one
-                  ? Icons.repeat_one_rounded
-                  : Icons.repeat_rounded,
-              color: pc.player.loopMode == LoopMode.off
-                  ? Colors.white38
-                  : Colors.white,
-            ),
-            onPressed: pc.cycleRepeat,
+          _SkipButton(forward: false),
+          const _PlayPauseButton(),
+          _SkipButton(forward: true),
+          _Toggle(
+            icon: pc.player.loopMode == LoopMode.one
+                ? Icons.repeat_one_rounded
+                : Icons.repeat_rounded,
+            active: pc.player.loopMode != LoopMode.off,
+            tooltip: 'リピート',
+            onTap: pc.cycleRepeat,
           ),
         ],
       ),
+    );
+  }
+}
+
+/// シャッフル・リピート：オンの時は白く、下に小さな点
+class _Toggle extends StatelessWidget {
+  final IconData icon;
+  final bool active;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _Toggle({required this.icon, required this.active, required this.tooltip, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Pressable(
+        scale: 0.85,
+        onTap: onTap,
+        child: SizedBox(
+          width: 48,
+          height: 56,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Icon(icon,
+                    key: ValueKey('$icon$active'),
+                    size: 26,
+                    color: active ? Colors.white : Colors.white.withValues(alpha: 0.45)),
+              ),
+              const SizedBox(height: 4),
+              AnimatedOpacity(
+                opacity: active ? 1 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: Container(
+                    width: 4, height: 4, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 前／次：押すと進む向きにちょっと跳ねる。長押しで早送り・巻き戻し
+class _SkipButton extends StatefulWidget {
+  final bool forward;
+  const _SkipButton({required this.forward});
+
+  @override
+  State<_SkipButton> createState() => _SkipButtonState();
+}
+
+class _SkipButtonState extends State<_SkipButton> {
+  double _nudge = 0;
+
+  void _tap() {
+    final pc = PlayerController.instance;
+    Haptics.light();
+    setState(() => _nudge = widget.forward ? 8 : -8);
+    Future.delayed(const Duration(milliseconds: 140), () {
+      if (mounted) setState(() => _nudge = 0);
+    });
+    widget.forward ? pc.next() : pc.previous();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pc = PlayerController.instance;
+    return Tooltip(
+      message: widget.forward ? '次の曲（長押しで早送り）' : '前の曲（長押しで巻き戻し）',
+      child: GestureDetector(
+        onLongPressStart: (_) {
+          Haptics.medium();
+          pc.startScan(forward: widget.forward);
+        },
+        onLongPressEnd: (_) => pc.stopScan(),
+        onLongPressCancel: pc.stopScan,
+        child: Pressable(
+          scale: 0.86,
+          haptic: false,
+          onTap: _tap,
+          child: AnimatedSlide(
+            offset: Offset(_nudge / 56, 0),
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOut,
+            child: SizedBox(
+              width: 64,
+              height: 64,
+              child: Icon(widget.forward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+                  size: 50, color: Colors.white),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 再生／一時停止：形がなめらかに変わる
+class _PlayPauseButton extends StatefulWidget {
+  const _PlayPauseButton();
+
+  @override
+  State<_PlayPauseButton> createState() => _PlayPauseButtonState();
+}
+
+class _PlayPauseButtonState extends State<_PlayPauseButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 260));
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pc = PlayerController.instance;
+    return StreamBuilder<PlayerState>(
+      stream: pc.player.playerStateStream,
+      builder: (context, snap) {
+        final playing = snap.data?.playing ?? false;
+        playing ? _c.forward() : _c.reverse();
+        return Semantics(
+          button: true,
+          label: playing ? '一時停止' : '再生',
+          child: Pressable(
+            scale: 0.88,
+            haptic: false,
+            onTap: () {
+              Haptics.medium();
+              pc.togglePlay();
+            },
+            child: SizedBox(
+              width: 86,
+              height: 86,
+              child: Center(
+                child: AnimatedIcon(
+                  icon: AnimatedIcons.play_pause,
+                  progress: CurvedAnimation(parent: _c, curve: Curves.easeInOut),
+                  size: 64,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -540,7 +782,16 @@ class _LyricsPanelState extends State<LyricsPanel>
                 }
               });
             }
-            return ListView.builder(
+            // 上下の端をふわっと消す
+            return ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (r) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
+                stops: [0, 0.08, 0.86, 1],
+              ).createShader(r),
+              child: ListView.builder(
               controller: _scroll,
               padding: const EdgeInsets.fromLTRB(24, 40, 24, 300),
               itemCount: lyrics.lines.length,
@@ -567,6 +818,7 @@ class _LyricsPanelState extends State<LyricsPanel>
                   ),
                 );
               },
+            ),
             );
           },
         );

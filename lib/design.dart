@@ -225,7 +225,7 @@ class _LargeTitleDelegate extends SliverPersistentHeaderDelegate {
           height: bar,
           child: Row(
             children: [
-              const SizedBox(width: 56),
+              SizedBox(width: math.max(56.0, 48.0 * actions.length + 8)),
               Expanded(
                 child: AnimatedOpacity(
                   opacity: collapsed ? 1 : 0,
@@ -239,7 +239,7 @@ class _LargeTitleDelegate extends SliverPersistentHeaderDelegate {
                 ),
               ),
               SizedBox(
-                width: 56 + (actions.length > 1 ? 40.0 * (actions.length - 1) : 0),
+                width: math.max(56.0, 48.0 * actions.length + 8),
                 child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   ...actions,
                   const SizedBox(width: 6),
