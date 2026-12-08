@@ -236,6 +236,14 @@ class LibraryStore extends ChangeNotifier {
     status = LibraryStatus.error;
   }
 
+  /// 画面のスクリーンショット確認用：見本の曲を入れる
+  @visibleForTesting
+  void debugSetSongs(List<Song> list) {
+    _build(list);
+    status = LibraryStatus.ready;
+    notifyListeners();
+  }
+
   Future<void> rescan() async {
     ArtworkCache.clear();
     await NativeLibrary.clearArtworkCache();

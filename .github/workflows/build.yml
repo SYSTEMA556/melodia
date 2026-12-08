@@ -136,6 +136,32 @@ jobs:
             melodia-windows.zip
             melodia-setup.exe
 
+  # ---------------- 画面のスクリーンショット（デザイン確認用） ----------------
+  screenshots:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: 日本語フォントを用意
+        run: |
+          mkdir -p screenshots/fonts
+          for w in Regular Medium SemiBold Bold; do
+            curl -sSL -o screenshots/fonts/IBMPlexSansJP-$w.ttf \
+              "https://github.com/google/fonts/raw/main/ofl/ibmplexsansjp/IBMPlexSansJP-$w.ttf"
+          done
+          ls -la screenshots/fonts
+      - run: flutter pub get
+      - name: 画面を画像にする
+        run: flutter test screenshots/screens_test.dart --update-goldens || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/shots
+
   # ---------------- Releases に置く ----------------
   release:
     needs: [android, windows]

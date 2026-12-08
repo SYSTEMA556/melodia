@@ -70,6 +70,13 @@ class PlayerController extends ChangeNotifier {
     });
   }
 
+  /// 画面のスクリーンショット確認用：再生中の曲を決める
+  @visibleForTesting
+  void debugSetCurrent(Song? song) {
+    current = song;
+    notifyListeners();
+  }
+
   /// 曲が変わって再生が始まったら、再生回数と「最近再生した」を記録
   void _maybeRecord() {
     final s = current;

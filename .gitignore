@@ -21,3 +21,4 @@ android/**/GeneratedPluginRegistrant.java
 android/app/.cxx/
 *.keystore
 *.jks
+screenshots/fonts/
