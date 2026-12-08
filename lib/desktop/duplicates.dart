@@ -26,6 +26,7 @@ String dupKey(String s) {
 }
 
 /// 残す順番：ビットレートが高い → 再生回数が多い → 追加日が新しい → ★が付いている
+/// （★＝お気に入りが付いていないものは優先度が低く、消す側に回りやすい）
 int keepOrder(Song a, Song b) {
   final data = UserData.instance;
   var c = b.bitrate.compareTo(a.bitrate);

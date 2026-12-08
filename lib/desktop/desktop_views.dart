@@ -738,7 +738,10 @@ class _EqDialogState extends State<_EqDialog> {
                     ? null
                     : (n) {
                         if (n == null) return;
-                        _changed(preset: n, gains: List.of(deskEqPresets[n]!));
+                        _changed(
+                            preset: n,
+                            gains: List.of(deskEqPresets[n]!),
+                            preamp: deskEqPresetPreamp[n] ?? 0);
                       },
               ),
               const Spacer(),

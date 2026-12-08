@@ -7,16 +7,39 @@ import '../library_store.dart';
 import '../player.dart';
 import '../theme.dart';
 
-/// プリセット：帯域の位置 t（0=低音 〜 1=高音）から dB を決める
-final Map<String, double Function(double t)> eqPresets = {
-  'フラット': (t) => 0,
-  '低音強調': (t) => 7 * math.pow(1 - t, 2).toDouble(),
-  '高音強調': (t) => 7 * math.pow(t, 2).toDouble(),
-  'ボーカル': (t) => 5 * math.sin(math.pi * t) - 1.5,
-  'ラウドネス': (t) =>
+/// プリセット：帯域の位置 t（0=低音 〜 1=高音）と中心周波数 hz から dB を決める
+final Map<String, double Function(double t, double hz)> eqPresets = {
+  'フラット': (t, _) => 0,
+  '格安イヤホン補正': (_, hz) => cheapEarphoneCurve(hz),
+  '低音強調': (t, _) => 7 * math.pow(1 - t, 2).toDouble(),
+  '高音強調': (t, _) => 7 * math.pow(t, 2).toDouble(),
+  'ボーカル': (t, _) => 5 * math.sin(math.pi * t) - 1.5,
+  'ラウドネス': (t, _) =>
       6 * math.pow(1 - t, 2).toDouble() + 5 * math.pow(t, 2).toDouble() - 1,
-  'アコースティック': (t) => 3 + 2 * math.cos(math.pi * 2 * t),
+  'アコースティック': (t, _) => 3 + 2 * math.cos(math.pi * 2 * t),
 };
+
+/// 安いイヤホン（100均の Bluetooth など）向けの補正カーブ。
+/// 低音のスカスカを補い、3〜8kHz の刺さりを抑える。
+/// スマホのイコライザーにはプリアンプが無いので、全体を 2dB 下げて音割れを防ぐ。
+double cheapEarphoneCurve(double hz) {
+  const pts = <List<double>>[
+    [32, 2.5], [64, 3.5], [125, 3], [250, 1], [500, 0], [1000, 0],
+    [2000, -0.5], [4000, -2.5], [8000, -1.5], [16000, 0.5],
+  ];
+  const offset = -2.0;
+  if (hz <= pts.first[0]) return pts.first[1] + offset;
+  if (hz >= pts.last[0]) return pts.last[1] + offset;
+  for (var i = 0; i < pts.length - 1; i++) {
+    final a = pts[i], b = pts[i + 1];
+    if (hz <= b[0]) {
+      // 周波数は対数で間を取る
+      final r = (math.log(hz) - math.log(a[0])) / (math.log(b[0]) - math.log(a[0]));
+      return a[1] + (b[1] - a[1]) * r + offset;
+    }
+  }
+  return offset;
+}
 
 class EqualizerScreen extends StatefulWidget {
   const EqualizerScreen({super.key});
@@ -170,7 +193,8 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
     final n = params.bands.length;
     final next = [
       for (var i = 0; i < n; i++)
-        f(n == 1 ? 0.5 : i / (n - 1))
+        f(n == 1 ? 0.5 : i / (n - 1),
+                params.bands[i].centerFrequency.toDouble())
             .clamp(params.minDecibels, params.maxDecibels)
             .toDouble()
     ];
