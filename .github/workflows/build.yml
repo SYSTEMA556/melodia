@@ -86,7 +86,7 @@ jobs:
           flutter create --platforms=windows --org com.systema556 --project-name melodia .
           $main = 'windows/runner/main.cpp'
           (Get-Content $main) `
-            -replace 'L"melodia"', 'L"Melodia"' `
+            -replace 'L"melodia"', 'L"barefoot"' `
             -replace 'Win32Window::Size size\(1280, 720\)', 'Win32Window::Size size(1440, 900)' |
             Set-Content $main
           # アプリのアイコン
@@ -185,7 +185,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Melodia build ${{ github.run_number }}
+          name: barefoot build ${{ github.run_number }}
           fail_on_unmatched_files: false
           files: |
             dist/melodia.apk

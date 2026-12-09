@@ -1,7 +1,7 @@
 ﻿; Melodia の Windows インストーラー（Inno Setup）
 ; GitHub Actions で /DMyAppVersion=1.0.<ビルド番号> を渡してビルドする
 
-#define MyAppName "Melodia"
+#define MyAppName "barefoot"
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif
@@ -30,7 +30,7 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; 更新時、起動中の Melodia を閉じてから入れ替える
+; 更新時、起動中の barefoot を閉じてから入れ替える
 CloseApplications=yes
 RestartApplications=no
 
@@ -48,4 +48,4 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\melodia.exe"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\melodia.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\melodia.exe"; Description: "Melodia を起動する"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\melodia.exe"; Description: "barefoot を起動する"; Flags: nowait postinstall skipifsilent

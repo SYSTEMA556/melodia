@@ -73,7 +73,7 @@ class DesktopPlayer extends ChangeNotifier {
   bool _feeding = false;
 
   Future<void> init() async {
-    _mpv = Player(configuration: const PlayerConfiguration(title: 'Melodia'));
+    _mpv = Player(configuration: const PlayerConfiguration(title: 'barefoot'));
     final native = _mpv.platform;
     if (native is NativePlayer) {
       // 曲と曲の間を途切れさせない

@@ -121,11 +121,11 @@ class _SettingsScreenState extends State<SettingsScreen>
           _header('情報'),
           ListTile(
             leading: const Icon(Icons.info_outline_rounded),
-            title: const Text('Melodia について'),
+            title: const Text('barefoot について'),
             subtitle: const Text('バージョン 1.0.0'),
             onTap: () => showLicensePage(
               context: context,
-              applicationName: 'Melodia',
+              applicationName: 'barefoot',
               applicationVersion: '1.0.0',
             ),
           ),

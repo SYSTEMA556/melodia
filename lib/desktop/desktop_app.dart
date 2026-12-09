@@ -56,7 +56,7 @@ class DesktopApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: UserData.instance,
       builder: (context, _) => MaterialApp(
-        title: 'Melodia',
+        title: 'barefoot',
         debugShowCheckedModeBanner: false,
         theme: _theme(Brightness.light),
         darkTheme: _theme(Brightness.dark),
@@ -627,7 +627,7 @@ class _LcdState extends State<_Lcd> {
             final s = player.current;
             if (s == null) {
               return Center(
-                child: Text('Melodia',
+                child: Text('barefoot',
                     style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w300,
