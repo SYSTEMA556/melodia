@@ -8,6 +8,7 @@ import '../models.dart';
 import '../song_sort.dart';
 import '../widgets.dart' show pickAlbumCover;
 import 'desktop_actions.dart';
+import 'phone_sync.dart';
 import 'desktop_library.dart';
 import 'desktop_player.dart';
 import 'palette.dart';
@@ -340,6 +341,8 @@ class _SongTableState extends State<SongTable> {
           item('artist', Icons.person_rounded, 'アーティストを表示'),
         if (album != null) item('cover', Icons.image_rounded, 'アルバムの画像を設定…'),
         item('explorer', Icons.folder_open_rounded, 'エクスプローラーで表示'),
+        item('phone', Icons.send_to_mobile_rounded,
+            songs.length == 1 ? 'スマホに送る…' : '${songs.length}曲をスマホに送る…'),
         const PopupMenuDivider(),
         item('trash', Icons.delete_outline_rounded, 'ごみ箱へ移動…', danger: true),
       ],
@@ -382,6 +385,8 @@ class _SongTableState extends State<SongTable> {
         if (album != null) await pickAlbumCover(context, album);
       case 'explorer':
         await DesktopLibrary.showInExplorer(first.path);
+      case 'phone':
+        await deskSendToPhone(context, songs);
       case 'trash':
         await deskConfirmDelete(context, songs);
     }

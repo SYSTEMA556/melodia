@@ -9,6 +9,7 @@ import '../title_clean.dart';
 import '../models.dart';
 import '../widgets.dart' show ArtworkView, pickAlbumCover;
 import 'desktop_actions.dart';
+import 'phone_sync.dart';
 import 'desktop_library.dart';
 import 'desktop_player.dart';
 import 'duplicates.dart';
@@ -69,6 +70,7 @@ class _AlbumTile extends StatelessWidget {
         PopupMenuItem(value: 'cover', height: 34, child: Text('アルバムの画像を設定…')),
         PopupMenuItem(value: 'uncover', height: 34, child: Text('設定した画像を外す')),
         PopupMenuItem(value: 'explorer', height: 34, child: Text('エクスプローラーで表示')),
+        PopupMenuItem(value: 'phone', height: 34, child: Text('アルバムをスマホに送る…')),
         PopupMenuDivider(),
         PopupMenuItem(
             value: 'trash',
@@ -94,6 +96,8 @@ class _AlbumTile extends StatelessWidget {
         UserData.instance.removeCustomCover(album);
       case 'explorer':
         DesktopLibrary.showInExplorer(album.firstSong.path);
+      case 'phone':
+        deskSendToPhone(context, album.songs);
       case 'trash':
         deskConfirmDelete(context, album.songs);
     }

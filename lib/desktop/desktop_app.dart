@@ -8,6 +8,7 @@ import '../library_store.dart';
 import '../models.dart';
 import '../widgets.dart' show ArtworkView;
 import 'desktop_actions.dart';
+import 'phone_sync.dart';
 import 'desktop_library.dart';
 import 'desktop_player.dart';
 import 'desktop_views.dart';
@@ -965,6 +966,7 @@ class _Sidebar extends StatelessWidget {
       items: const [
         PopupMenuItem(value: 'play', height: 34, child: Text('再生')),
         PopupMenuItem(value: 'shuffle', height: 34, child: Text('シャッフル再生')),
+        PopupMenuItem(value: 'phone', height: 34, child: Text('プレイリストの曲をスマホに送る…')),
         PopupMenuDivider(),
         PopupMenuItem(value: 'rename', height: 34, child: Text('名前を変更…')),
         PopupMenuItem(
@@ -980,6 +982,8 @@ class _Sidebar extends StatelessWidget {
         DesktopPlayer.instance.playSongs(songs, shuffle: false);
       case 'shuffle':
         DesktopPlayer.instance.playSongs(songs, shuffle: true);
+      case 'phone':
+        await deskSendToPhone(context, songs);
       case 'rename':
         final name = await deskAskText(context, title: '名前を変更', initial: pl.name);
         if (name != null && name.trim().isNotEmpty) data.renamePlaylist(pl, name.trim());
