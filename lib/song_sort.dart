@@ -72,6 +72,9 @@ String _sortText(String s) {
   return _sortTextCache.putIfAbsent(
       s, () => s.replaceFirst(_leading, '').toLowerCase());
 }
+/// 並び替えに使う文字（先頭の記号を除き小文字に）。索引（A〜Z・あ〜わ）にも使う
+String sortTextOf(String s) => _sortText(s);
+
 int _text(String a, String b) => _sortText(a).compareTo(_sortText(b));
 
 int _inAlbum(Song a, Song b) {

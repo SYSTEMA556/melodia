@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../library_store.dart';
@@ -7,6 +9,7 @@ import '../song_sort.dart';
 import '../theme.dart';
 import '../design.dart';
 import '../widgets.dart';
+import '../section_index.dart';
 import 'missing_covers.dart';
 import 'settings.dart';
 
@@ -28,18 +31,102 @@ class _LibraryScreenState extends State<LibraryScreen> {
   late bool desc = data.librarySortDesc;
   List<Song> sorted = [];
   List<Song>? _source;
+  List<IndexSection> sections = const [];
+
+  final _scroll = ScrollController();
+  final _listKey = GlobalKey();
+  final pc = PlayerController.instance;
+
+  // 行の高さ（決まった高さにして、何万曲でも位置を計算で出せるようにする）
+  List<double> _extents = const [];
+  List<double> _offsets = const []; // 行の上端の位置
+  Map<int, int> _rowOfSong = const {}; // 曲の並び順 → 行の番号
+  bool _showJump = false;
 
   @override
   void initState() {
     super.initState();
     _resort();
     store.addListener(_onLibrary);
+    _scroll.addListener(_updateJump);
+    pc.addListener(_updateJump);
   }
 
   @override
   void dispose() {
     store.removeListener(_onLibrary);
+    pc.removeListener(_updateJump);
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// リストが始まる位置（上の見出し・チップ・ボタンの分）
+  double? get _listStart {
+    final ro = _listKey.currentContext?.findRenderObject();
+    if (ro is RenderSliver) return ro.constraints.precedingScrollExtent;
+    return null;
+  }
+
+  int? _cachedFor;
+  List<Song>? _cachedList;
+  int _cachedIndex = -1;
+  int get _currentIndex {
+    final cur = pc.current;
+    if (cur == null) return -1;
+    // 再生位置が進むたびに呼ばれるので、曲と並びが変わった時だけ探し直す
+    if (_cachedFor != cur.id || !identical(_cachedList, sorted)) {
+      _cachedFor = cur.id;
+      _cachedList = sorted;
+      _cachedIndex = sorted.indexWhere((s) => s.id == cur.id);
+    }
+    return _cachedIndex;
+  }
+
+  /// 再生中の曲が画面の外にある時だけ「再生中の曲へ」を出す
+  void _updateJump() {
+    if (!mounted) return;
+    var show = false;
+    final i = _currentIndex;
+    final start = _listStart;
+    if (i >= 0 && start != null && _scroll.hasClients && i < sorted.length) {
+      final row = _rowOfSong[i];
+      if (row != null && row < _offsets.length) {
+        final top = start + _offsets[row];
+        final pos = _scroll.position;
+        final viewTop = pos.pixels + MediaQuery.paddingOf(context).top + 52;
+        final viewBottom = pos.pixels + pos.viewportDimension - MediaQuery.paddingOf(context).bottom;
+        show = top + _extents[row] < viewTop || top > viewBottom;
+      }
+    }
+    if (show != _showJump && mounted) setState(() => _showJump = show);
+  }
+
+  /// 曲 i（並び順）の行を画面の真ん中へ
+  void _scrollToSong(int i, {bool animate = true}) {
+    final start = _listStart;
+    final row = _rowOfSong[i];
+    if (start == null || row == null || !_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final target = (start + _offsets[row] - (pos.viewportDimension - _extents[row]) / 2)
+        .clamp(0.0, pos.maxScrollExtent);
+    if (animate) {
+      _scroll.animateTo(target, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
+    } else {
+      _scroll.jumpTo(target);
+    }
+  }
+
+  /// 索引：その文字の最初の行を、見出しのすぐ下に出す
+  void _scrollToSection(IndexSection s) {
+    final start = _listStart;
+    var row = _rowOfSong[s.index];
+    if (start == null || row == null || !_scroll.hasClients) return;
+    // アルバム／フォルダの見出しがあれば見出しから
+    if (row > 0 && _extents[row - 1] != _extents[row]) row--;
+    final pos = _scroll.position;
+    final target = (start + _offsets[row] - MediaQuery.paddingOf(context).top - 52)
+        .clamp(0.0, pos.maxScrollExtent);
+    _scroll.jumpTo(target);
   }
 
   void _onLibrary() {
@@ -51,6 +138,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void _resort() {
     _source = store.songs;
     sorted = sortSongs(store.songs, key, desc);
+    sections = buildIndex(sorted, key);
   }
 
   void _setSort(SongSortKey k, bool d) {
@@ -60,46 +148,123 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _resort();
     });
     data.saveLibrarySort(k.name, d);
+    // 並べ替えても、再生中の曲が画面の真ん中に来るように
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final i = _currentIndex;
+      if (i >= 0) _scrollToSong(i, animate: false);
+      _updateJump();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final rows = _buildRows();
+    final showRail = sections.length >= 2 && sorted.length >= 30;
+    final rows = _buildRows(context, showRail ? 22 : 0);
+    final pad = MediaQuery.paddingOf(context);
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      body: RefreshIndicator(
-          color: accent,
-          edgeOffset: MediaQuery.paddingOf(context).top + 48,
-          onRefresh: () async => setState(_resort),
-          child: CustomScrollView(
-            slivers: [
-              LargeTitleHeader(
-                title: 'ライブラリ',
-                actions: [
-                  HeaderButton(icon: Icons.swap_vert_rounded, tooltip: '並び替え', onPressed: _openSortSheet),
-                  HeaderButton(
-                    icon: Icons.settings_rounded,
-                    tooltip: '設定',
-                    onPressed: () => AppNav.push(context, const SettingsScreen()),
+      body: Stack(
+        children: [
+          RefreshIndicator(
+            color: accent,
+            edgeOffset: pad.top + 48,
+            onRefresh: () async => setState(_resort),
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                _updateJump();
+                return false;
+              },
+              child: CustomScrollView(
+                controller: _scroll,
+                slivers: [
+                  LargeTitleHeader(
+                    title: 'ライブラリ',
+                    actions: [
+                      HeaderButton(icon: Icons.swap_vert_rounded, tooltip: '並び替え', onPressed: _openSortSheet),
+                      HeaderButton(
+                        icon: Icons.settings_rounded,
+                        tooltip: '設定',
+                        onPressed: () => AppNav.push(context, const SettingsScreen()),
+                      ),
+                    ],
                   ),
+                  SliverToBoxAdapter(child: _categoryChips()),
+                  SliverToBoxAdapter(child: _sortBar()),
+                  SliverToBoxAdapter(child: PlayShuffleButtons(songs: sorted)),
+                  SliverVariedExtentList.builder(
+                    key: _listKey,
+                    itemCount: rows.length,
+                    itemExtentBuilder: (i, _) => i < _extents.length ? _extents[i] : null,
+                    itemBuilder: (context, i) => rows[i](context),
+                  ),
+                  SliverToBoxAdapter(child: SizedBox(height: bottomGap(context))),
                 ],
               ),
-              SliverToBoxAdapter(child: _categoryChips()),
-              SliverToBoxAdapter(child: _sortBar()),
-              SliverToBoxAdapter(child: PlayShuffleButtons(songs: sorted)),
-              SliverList.builder(
-                itemCount: rows.length,
-                itemBuilder: (context, i) => rows[i](context),
-              ),
-              SliverToBoxAdapter(child: SizedBox(height: bottomGap(context))),
-            ],
+            ),
           ),
+          // 右端の索引（A〜Z・あ〜わ）
+          if (showRail)
+            Positioned(
+              right: 2,
+              top: pad.top + 64,
+              bottom: pad.bottom + 16,
+              child: IndexRail(
+                sections: sections,
+                onSelect: _scrollToSection,
+                color: accent,
+                bubbleColor: scheme.surfaceContainerHighest,
+                bubbleTextColor: accent,
+              ),
+            ),
+          // 再生中の曲へ戻るボタン
+          Positioned(
+            right: showRail ? 30 : 16,
+            bottom: pad.bottom + 14,
+            child: AnimatedSlide(
+              offset: _showJump ? Offset.zero : const Offset(0, 0.6),
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: _showJump ? 1 : 0,
+                duration: const Duration(milliseconds: 180),
+                child: IgnorePointer(
+                  ignoring: !_showJump,
+                  child: JumpToCurrentButton(
+                    background: accent,
+                    foreground: Colors.white,
+                    onPressed: () {
+                      Haptics.light();
+                      final i = _currentIndex;
+                      if (i >= 0) _scrollToSong(i);
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  /// 曲の行と、アルバム／フォルダの見出し行を並べる
-  List<Widget Function(BuildContext)> _buildRows() {
+  /// 曲の行と、アルバム／フォルダの見出し行を並べる。
+  /// 行の高さは決め打ち（文字の大きさ設定に合わせる）にして、位置を計算できるようにする
+  List<Widget Function(BuildContext)> _buildRows(BuildContext context, double rightInset) {
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final songH = (12 + math.max(48.0, 29.5 * 1.5 * scale)).ceilToDouble();
+    final headH = (22 + math.max(44.0, 28 * 1.5 * scale)).ceilToDouble() + 1;
     final rows = <Widget Function(BuildContext)>[];
+    final extents = <double>[];
+    final offsets = <double>[];
+    final rowOf = <int, int>{};
+    var y = 0.0;
+    void add(double h, Widget Function(BuildContext) b) {
+      offsets.add(y);
+      extents.add(h);
+      y += h;
+      rows.add(b);
+    }
+
     String? lastGroup;
     for (var i = 0; i < sorted.length; i++) {
       final song = sorted[i];
@@ -108,16 +273,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final g = groupKey(song, key);
         if (g != lastGroup) {
           lastGroup = g;
-          rows.add((context) => _groupHeader(context, song));
+          add(headH, (context) => Padding(
+                padding: EdgeInsets.only(right: rightInset),
+                child: _groupHeader(context, song),
+              ));
         }
       }
-      rows.add((context) => SongTile(
-            song: song,
-            subtitle: sortDetail(song, key),
-            onTap: () =>
-                PlayerController.instance.playSongs(sorted, index: index),
+      rowOf[i] = rows.length;
+      add(songH, (context) => Padding(
+            padding: EdgeInsets.only(right: rightInset),
+            child: SongTile(
+              song: song,
+              subtitle: sortDetail(song, key),
+              onTap: () =>
+                  PlayerController.instance.playSongs(sorted, index: index),
+            ),
           ));
     }
+    _extents = extents;
+    _offsets = offsets;
+    _rowOfSong = rowOf;
     return rows;
   }
 

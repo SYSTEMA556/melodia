@@ -9,6 +9,7 @@ import '../song_sort.dart';
 import '../widgets.dart' show pickAlbumCover;
 import 'desktop_actions.dart';
 import 'phone_sync.dart';
+import '../section_index.dart';
 import 'desktop_library.dart';
 import 'desktop_player.dart';
 import 'palette.dart';
@@ -88,6 +89,8 @@ class _SongTableState extends State<SongTable> {
   int anchor = -1;
   int cursor = -1;
   List<Song>? _builtFrom;
+  List<IndexSection> sections = const [];
+  bool _showJump = false;
 
   final player = DesktopPlayer.instance;
   final data = UserData.instance;
@@ -101,6 +104,34 @@ class _SongTableState extends State<SongTable> {
     SongTable.revealCurrent.addListener(_reveal);
     focus.addListener(_refresh); // 選択色（青／灰）を切り替える
     data.addListener(_refresh); // お気に入り・再生回数の表示
+    scroll.addListener(_updateJump);
+  }
+
+  /// 再生中の曲が表の中にあって、画面の外にある時だけ「再生中の曲へ」を出す
+  void _updateJump() {
+    var show = false;
+    final cur = player.current;
+    if (cur != null && scroll.hasClients) {
+      final i = _indexOfCurrent(cur.id);
+      if (i >= 0) {
+        final top = i * rowHeight;
+        final off = scroll.offset;
+        show = top + rowHeight < off || top > off + scroll.position.viewportDimension;
+      }
+    }
+    if (show != _showJump && mounted) setState(() => _showJump = show);
+  }
+
+  int? _idxFor;
+  List<Song>? _idxList;
+  int _idx = -1;
+  int _indexOfCurrent(int id) {
+    if (_idxFor != id || !identical(_idxList, view)) {
+      _idxFor = id;
+      _idxList = view;
+      _idx = view.indexWhere((s) => s.id == id);
+    }
+    return _idx;
   }
 
   @override
@@ -130,7 +161,10 @@ class _SongTableState extends State<SongTable> {
   }
 
   void _refresh() => setState(() {});
-  void _onPlayer() => setState(() {});
+  void _onPlayer() {
+    setState(() {});
+    _updateJump();
+  }
 
   void _rebuildView() {
     _builtFrom = widget.songs;
@@ -139,6 +173,8 @@ class _SongTableState extends State<SongTable> {
       naturalIndex.putIfAbsent(widget.songs[i].id, () => i);
     }
     view = sortKey == null ? widget.songs : sortSongs(widget.songs, sortKey!, desc);
+    sections = buildIndex(view, sortKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateJump());
     final ids = {for (final s in widget.songs) s.id};
     sel.removeWhere((id) => !ids.contains(id));
   }
@@ -436,7 +472,8 @@ class _SongTableState extends State<SongTable> {
         onKeyEvent: _onKey,
         child: Container(
           color: p.tableBg,
-          child: Scrollbar(
+          child: Stack(children: [
+          Positioned.fill(child: Scrollbar(
             controller: hscroll,
             notificationPredicate: (n) => n.depth == 0,
             child: SingleChildScrollView(
@@ -463,7 +500,49 @@ class _SongTableState extends State<SongTable> {
                 ),
               ),
             ),
+          )),
+          // 右端の索引（A〜Z・あ〜わ）
+          if (sections.length >= 2 && view.length >= 40)
+            Positioned(
+              right: 14,
+              top: 28,
+              bottom: 6,
+              child: IndexRail(
+                sections: sections,
+                width: 18,
+                fontSize: 10,
+                haptics: false,
+                color: p.tableSub,
+                bubbleColor: p.selectBottom,
+                bubbleTextColor: Colors.white,
+                onSelect: (sec) {
+                  if (!scroll.hasClients) return;
+                  scroll.jumpTo(min(sec.index * rowHeight, scroll.position.maxScrollExtent));
+                },
+              ),
+            ),
+          // 再生中の曲へ戻るボタン
+          Positioned(
+            right: sections.length >= 2 && view.length >= 40 ? 40 : 22,
+            bottom: 14,
+            child: AnimatedOpacity(
+              opacity: _showJump ? 1 : 0,
+              duration: const Duration(milliseconds: 160),
+              child: IgnorePointer(
+                ignoring: !_showJump,
+                child: Tooltip(
+                  message: 'Ctrl+L',
+                  child: JumpToCurrentButton(
+                    compact: true,
+                    background: p.selectBottom,
+                    foreground: Colors.white,
+                    onPressed: _reveal,
+                  ),
+                ),
+              ),
+            ),
           ),
+          ]),
         ),
       );
     });
