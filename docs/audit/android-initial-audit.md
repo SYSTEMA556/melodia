@@ -119,3 +119,14 @@ Stream 購読、タイマー、ネイティブリソースの生成・破棄に�
 ## 5. 監査上の制約
 
 この文書は GitHub 上のソースを中心とした初期静的監査である。実機の Android バージョン別挙動、長時間再生、端末メーカー固有の省電力制御、巨大ライブラリの性能、音質・BPM 推定精度は未測定。これらは改修中のテストと実機検証で確認する。
+
+## Follow-up implementation (2026-12-20)
+
+The first source changes are committed on `refactor/android-quality-upgrade`:
+
+- `lib/player.dart`: serialize asynchronous queue mutations so a refill cannot race a queue replacement or another structural queue operation. Failed refills retain their deferred songs for retry. Appending songs while a deferred tail exists now extends that tail, preserving logical queue order.
+- `lib/beat.dart`: tag native BPM-analysis work with a generation number. Results from a previous track or after analysis is disabled are ignored; completion of an older task cannot clear the in-flight marker for a newer track.
+
+Validation status:
+- Source was re-fetched from the branch after the commits and the edited sections were inspected.
+- GitHub Actions has not run for these commits. The current workflow is configured for pushes to `main` and manual dispatch, not pushes to this feature branch. Therefore Dart formatting, `flutter analyze`, `flutter test`, and Android release build remain unverified. Do not treat this milestone as build-validated.
