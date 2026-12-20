@@ -105,9 +105,29 @@ class PlayerController extends ChangeNotifier {
   /// まだプレーヤーに渡していない続きの曲
   List<Song> _pending = [];
 
+  /// Queue mutations must be serialized: just_audio queue operations are async,
+  /// and overlapping set/add/remove calls can otherwise target different queues.
+  Future<void> _queueMutation = Future<void>.value();
+
+  Future<T> _serializeQueueMutation<T>(Future<T> Function() action) {
+    final previous = _queueMutation;
+    final release = Completer<void>();
+    _queueMutation = release.future;
+    return () async {
+      await previous;
+      try {
+        return await action();
+      } finally {
+        release.complete();
+      }
+    }();
+  }
+
+
   /// 曲のリストを再生（index の曲から。shuffle なら順番をシャッフル）
   Future<void> playSongs(List<Song> songs,
-      {int index = 0, bool shuffle = false}) async {
+      {int index = 0, bool shuffle = false}) =>
+      _serializeQueueMutation(() async {
     if (songs.isEmpty) return;
     _lastRecordedId = null;
     try {
@@ -142,20 +162,21 @@ class PlayerController extends ChangeNotifier {
     } catch (e) {
       debugPrint('再生できませんでした: $e');
     }
-  }
+  });
 
   /// 残りが少なくなったら続きを足す
-  Future<void> _refillIfNeeded() async {
+  Future<void> _refillIfNeeded() => _serializeQueueMutation(() async {
     if (_pending.isEmpty) return;
     final cur = player.currentIndex ?? 0;
     if (player.sequence.length - cur > _refillAt) return;
     final take = _pending.take(_refillCount).toList();
     _pending = _pending.sublist(take.length);
     await player.addAudioSources(take.map(_source).toList());
-  }
+  });
 
   /// 削除した曲をキューから外す（再生中の曲なら次へ）
-  Future<void> removeDeleted(Set<int> ids) async {
+  Future<void> removeDeleted(Set<int> ids) =>
+      _serializeQueueMutation(() async {
     _pending = _pending.where((s) => !ids.contains(s.id)).toList();
     final seq = player.sequence;
     for (var i = seq.length - 1; i >= 0; i--) {
@@ -171,7 +192,7 @@ class PlayerController extends ChangeNotifier {
       current = null;
     }
     notifyListeners();
-  }
+  });
 
   // ---------- 長押しの早送り・巻き戻し ----------
 
@@ -285,7 +306,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// 次に再生
-  Future<void> playNext(List<Song> songs) async {
+  Future<void> playNext(List<Song> songs) =>
+      _serializeQueueMutation(() async {
     if (player.sequence.isEmpty) {
       await playSongs(songs);
       return;
@@ -293,22 +315,24 @@ class PlayerController extends ChangeNotifier {
     final at = (player.currentIndex ?? -1) + 1;
     await player.insertAudioSources(at, songs.map(_source).toList());
     notifyListeners();
-  }
+  });
 
   /// 後で再生（キューの最後へ）
-  Future<void> addToQueue(List<Song> songs) async {
+  Future<void> addToQueue(List<Song> songs) =>
+      _serializeQueueMutation(() async {
     if (player.sequence.isEmpty) {
       await playSongs(songs);
       return;
     }
     await player.addAudioSources(songs.map(_source).toList());
     notifyListeners();
-  }
+  });
 
-  Future<void> removeFromQueue(int sequenceIndex) async {
+  Future<void> removeFromQueue(int sequenceIndex) =>
+      _serializeQueueMutation(() async {
     await player.removeAudioSourceAt(sequenceIndex);
     notifyListeners();
-  }
+  });
 
   Future<void> jumpTo(int sequenceIndex) async {
     await player.seek(Duration.zero, index: sequenceIndex);
