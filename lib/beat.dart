@@ -50,7 +50,8 @@ class BeatEngine extends ChangeNotifier {
 
   int? _songId;
   final Map<int, BeatChunk> _chunks = {}; // 区間番号 → 結果
-  final Set<int> _working = {};
+  final Set<(int, int)> _working = {};
+  int _analysisGeneration = 0;
   Timer? _timer;
   bool _started = false;
 
@@ -75,6 +76,9 @@ class BeatEngine extends ChangeNotifier {
     } else {
       _timer?.cancel();
       _timer = null;
+      // Ignore in-flight native results after analysis is switched off.
+      _analysisGeneration++;
+      _working.clear();
     }
   }
 
@@ -82,6 +86,7 @@ class BeatEngine extends ChangeNotifier {
     final id = PlayerController.instance.current?.id;
     if (id != _songId) {
       _songId = id;
+      _analysisGeneration++;
       _chunks.clear();
       _working.clear();
       currentBpm = null;
@@ -111,16 +116,21 @@ class BeatEngine extends ChangeNotifier {
   void _ensure(Song song, int index) {
     if (index < 0) return;
     if (index * chunkMs >= song.durationMs && song.durationMs > 0) return;
-    if (_chunks.containsKey(index) || _working.contains(index)) return;
-    _working.add(index);
-    _analyze(song, index);
+    final generation = _analysisGeneration;
+    final key = (generation, index);
+    if (_chunks.containsKey(index) || _working.contains(key)) return;
+    _working.add(key);
+    _analyze(song, index, generation);
   }
 
-  Future<void> _analyze(Song song, int index) async {
+  Future<void> _analyze(Song song, int index, int generation) async {
     try {
       final raw = await NativeLibrary.analyzeBeats(
           songId: song.id, startMs: index * chunkMs);
-      if (_songId != song.id || raw == null) return;
+      if (generation != _analysisGeneration ||
+          _songId != song.id ||
+          !enabled ||
+          raw == null) return;
       final energy = raw['energy'];
       final Float64List list = energy is Float64List
           ? energy
@@ -138,7 +148,8 @@ class BeatEngine extends ChangeNotifier {
     } catch (e) {
       debugPrint('ビート分析に失敗: $e');
     } finally {
-      _working.remove(index);
+      // An older song's completion must not clear a newer song's work marker.
+      _working.remove((generation, index));
     }
   }
 
