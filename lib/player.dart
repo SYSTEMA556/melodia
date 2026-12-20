@@ -170,8 +170,13 @@ class PlayerController extends ChangeNotifier {
     final cur = player.currentIndex ?? 0;
     if (player.sequence.length - cur > _refillAt) return;
     final take = _pending.take(_refillCount).toList();
-    _pending = _pending.sublist(take.length);
-    await player.addAudioSources(take.map(_source).toList());
+    try {
+      await player.addAudioSources(take.map(_source).toList());
+      _pending = _pending.sublist(take.length);
+    } catch (e) {
+      // Keep the unsubmitted songs so a later refill can retry them.
+      debugPrint('キューの補充に失敗しました: $e');
+    }
   });
 
   /// 削除した曲をキューから外す（再生中の曲なら次へ）
@@ -309,7 +314,12 @@ class PlayerController extends ChangeNotifier {
   Future<void> playNext(List<Song> songs) =>
       _serializeQueueMutation(() async {
     if (player.sequence.isEmpty) {
-      await playSongs(songs);
+      _lastRecordedId = null;
+      _pending = [];
+      await player.setAudioSources(songs.map(_source).toList(),
+          initialPosition: Duration.zero);
+      unawaited(player.play());
+      unawaited(_applySavedEq());
       return;
     }
     final at = (player.currentIndex ?? -1) + 1;
@@ -321,7 +331,18 @@ class PlayerController extends ChangeNotifier {
   Future<void> addToQueue(List<Song> songs) =>
       _serializeQueueMutation(() async {
     if (player.sequence.isEmpty) {
-      await playSongs(songs);
+      _lastRecordedId = null;
+      _pending = [];
+      await player.setAudioSources(songs.map(_source).toList(),
+          initialPosition: Duration.zero);
+      unawaited(player.play());
+      unawaited(_applySavedEq());
+      return;
+    }
+    if (_pending.isNotEmpty) {
+      // The deferred tail is logically already at the end of the queue.
+      _pending = [..._pending, ...songs];
+      notifyListeners();
       return;
     }
     await player.addAudioSources(songs.map(_source).toList());
