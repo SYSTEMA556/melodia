@@ -142,22 +142,15 @@ class _Placeholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: dark
-              ? const [Color(0xFF3A3A3C), Color(0xFF2C2C2E)]
-              : const [Color(0xFFE9E9EE), Color(0xFFD5D5DB)],
-        ),
+    final scheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: scheme.surfaceContainerHighest,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Icon(Icons.album_outlined,
+          size: size * 0.45, color: scheme.onSurfaceVariant),
       ),
-      child: Icon(Icons.music_note_rounded,
-          size: size * 0.42,
-          color: dark ? Colors.white30 : Colors.black26),
     );
   }
 }
@@ -328,14 +321,14 @@ class SongTile extends StatelessWidget {
           leading = Stack(
             alignment: Alignment.center,
             children: [
-              ArtworkView(song: song, size: 48, radius: 5, resolution: 160),
+              ArtworkView(song: song, size: 48, radius: 8, resolution: 160),
               if (isCurrent)
                 Container(
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
                     color: Colors.black38,
-                    borderRadius: BorderRadius.circular(5),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Center(
                       child: PlayingBars(size: 16, color: Colors.white)),
@@ -357,7 +350,9 @@ class SongTile extends StatelessWidget {
             ),
           );
         }
-        return InkWell(
+        return Ink(
+          color: isCurrent ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.58) : null,
+          child: InkWell(
           onTap: onTap,
           onLongPress: () => showSongMenu(context, song),
           child: Padding(
@@ -378,7 +373,8 @@ class SongTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 16,
-                          color: isCurrent ? accent : null,
+                          color: isCurrent ? actionColor(context) : null,
+                          fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
                         ),
                       ),
                       if (showArtwork || subtitle != null)
@@ -399,11 +395,13 @@ class SongTile extends StatelessWidget {
                   ),
                 if (trailing != null) trailing!,
                 IconButton(
-                  icon: Icon(Icons.more_horiz, color: subtleColor(context)),
+                  tooltip: '曲のメニュー',
+                  icon: Icon(Icons.more_vert_rounded, color: subtleColor(context)),
                   onPressed: () => showSongMenu(context, song),
                 ),
               ],
             ),
+          ),
           ),
         );
       },
@@ -418,39 +416,31 @@ class PlayShuffleButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = Theme.of(context).colorScheme.surfaceContainerHighest;
-    Widget button(IconData icon, String label, VoidCallback onTap) => Expanded(
-          child: Pressable(
-            onTap: songs.isEmpty ? null : onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-              child: SizedBox(
-                height: 50,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(icon, color: accent, size: 22),
-                    const SizedBox(width: 6),
-                    Text(label,
-                        style: const TextStyle(
-                            color: accent,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
+    final enabled = songs.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Row(
         children: [
-          button(Icons.play_arrow_rounded, '再生',
-              () => PlayerController.instance.playSongs(songs)),
-          const SizedBox(width: 14),
-          button(Icons.shuffle_rounded, 'シャッフル',
-              () => PlayerController.instance.playSongs(songs, shuffle: true)),
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: enabled ? () => PlayerController.instance.playSongs(songs) : null,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('再生'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: enabled ? () => PlayerController.instance.playSongs(songs, shuffle: true) : null,
+              icon: const Icon(Icons.shuffle_rounded),
+              label: const Text('シャッフル', maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
         ],
       ),
     );
@@ -478,7 +468,7 @@ class AlbumCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ArtworkView(album: album, size: width, radius: 10, resolution: 400, shadow: true),
+            ArtworkView(album: album, size: width, radius: 12, resolution: 400),
             const SizedBox(height: 8),
             Text(album.title,
                 maxLines: 1,
@@ -904,7 +894,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: pc,
       builder: (context, _) {
@@ -925,26 +915,21 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
                   },
                   onHorizontalDragUpdate: (d) => setState(() => _dx += d.delta.dx),
                   onHorizontalDragEnd: _endDrag,
+                  onHorizontalDragCancel: () => setState(() => _dx = 0),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                     child: AnimatedContainer(
                       duration: Duration(milliseconds: _dx == 0 ? 250 : 0),
                       curve: Curves.easeOutBack,
                       transform: Matrix4.translationValues(_dx * 0.6, 0, 0),
-                      height: 60,
+                      height: 68,
                       decoration: BoxDecoration(
-                        color: dark ? Colors.white.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.85),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: dark ? 0.35 : 0.10),
-                            blurRadius: 18,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
+                        color: scheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: scheme.outlineVariant),
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(16),
                         child: Stack(
                           children: [
                             Row(
@@ -952,7 +937,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
                                 const SizedBox(width: 8),
                                 Hero(
                                   tag: 'now-art',
-                                  child: ArtworkView(song: song, size: 44, radius: 7, resolution: 160),
+                                  child: ArtworkView(song: song, size: 48, radius: 9, resolution: 160),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -981,7 +966,8 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
                                     final playing = snap.data?.playing ?? false;
                                     playing ? _icon.forward() : _icon.reverse();
                                     return IconButton(
-                                      iconSize: 34,
+                                      iconSize: 28,
+                                      style: IconButton.styleFrom(backgroundColor: scheme.primaryContainer, foregroundColor: scheme.onPrimaryContainer),
                                       tooltip: playing ? '一時停止' : '再生',
                                       icon: AnimatedIcon(icon: AnimatedIcons.play_pause, progress: _icon),
                                       onPressed: () {
@@ -994,7 +980,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
                                 IconButton(
                                   iconSize: 30,
                                   tooltip: '次の曲',
-                                  icon: const Icon(Icons.fast_forward_rounded),
+                                  icon: const Icon(Icons.skip_next_rounded),
                                   onPressed: () {
                                     Haptics.light();
                                     pc.next();
@@ -1008,7 +994,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
                               left: 0,
                               right: 0,
                               bottom: 0,
-                              height: 2.5,
+                              height: 3,
                               child: StreamBuilder<Duration>(
                                 stream: pc.player.positionStream,
                                 builder: (context, snap) {
@@ -1021,7 +1007,7 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
                                     alignment: Alignment.centerLeft,
                                     child: FractionallySizedBox(
                                       widthFactor: p,
-                                      child: const ColoredBox(color: accent),
+                                      child: ColoredBox(color: scheme.primary),
                                     ),
                                   );
                                 },
@@ -1038,3 +1024,4 @@ class _MiniPlayerState extends State<MiniPlayer> with SingleTickerProviderStateM
     );
   }
 }
+

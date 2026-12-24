@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'beat.dart';
-import 'design.dart';
 import 'desktop/desktop_app.dart';
 import 'library_store.dart';
 import 'player.dart';
@@ -100,7 +99,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent),
+      child: ValueListenableBuilder<int>(
       valueListenable: AppNav.currentTab,
       builder: (context, tab, _) {
         return PopScope(
@@ -137,91 +141,53 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 );
               },
             ),
-            // 一覧はタブバーの後ろまで続き、タブバーはすりガラスで透ける
-            extendBody: true,
-            bottomNavigationBar: _GlassBottomBar(tab: tab),
+            // コンテンツと再生操作を別の領域に置き、最終行を隠さない。
+            bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+                ? null
+                : _BottomDock(tab: tab),
           ),
         );
       },
+      ),
     );
   }
 }
 
-/// 下のすりガラス：ミニプレーヤー＋タブ
-class _GlassBottomBar extends StatelessWidget {
+/// 再生操作と画面移動をまとめる、背景が透けない操作ドック。
+class _BottomDock extends StatelessWidget {
   final int tab;
-  const _GlassBottomBar({required this.tab});
-
-  static const _items = [
-    (Icons.home_rounded, Icons.home_outlined, 'ホーム'),
-    (Icons.library_music_rounded, Icons.library_music_outlined, 'ライブラリ'),
-    (Icons.queue_music_rounded, Icons.queue_music_outlined, 'プレイリスト'),
-    (Icons.search_rounded, Icons.search_rounded, '検索'),
-  ];
+  const _BottomDock({required this.tab});
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final idle = dark ? Colors.white54 : const Color(0xFF8E8E93);
-    return Glass(
-      opacity: 0.80,
-      border: Border(top: BorderSide(color: hairline(context), width: 0.5)),
-      child: Padding(
-        padding: EdgeInsets.only(bottom: bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const MiniPlayer(),
-            SizedBox(
-              height: 54,
-              child: Row(
-                children: [
-                  for (var i = 0; i < _items.length; i++)
-                    Expanded(
-                      child: Pressable(
-                        scale: 0.88,
-                        onTap: () {
-                          if (i == tab) {
-                            AppNav.tabKeys[i].currentState?.popUntil((r) => r.isFirst);
-                          } else {
-                            AppNav.currentTab.value = i;
-                          }
-                        },
-                        child: Semantics(
-                          selected: i == tab,
-                          button: true,
-                          label: _items[i].$3,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 200),
-                                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                                child: Icon(
-                                  i == tab ? _items[i].$1 : _items[i].$2,
-                                  key: ValueKey(i == tab),
-                                  size: 26,
-                                  color: i == tab ? accent : idle,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(_items[i].$3,
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: i == tab ? FontWeight.w700 : FontWeight.w500,
-                                    color: i == tab ? accent : idle,
-                                  )),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.scaffoldBackgroundColor,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Divider(height: 1, color: theme.colorScheme.outlineVariant),
+          const MiniPlayer(),
+          NavigationBar(
+            selectedIndex: tab,
+            onDestinationSelected: (i) {
+              if (i == tab) {
+                AppNav.tabKeys[i].currentState?.popUntil((r) => r.isFirst);
+              } else {
+                AppNav.currentTab.value = i;
+              }
+            },
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded), label: 'ホーム'),
+              NavigationDestination(icon: Icon(Icons.library_music_outlined),
+                  selectedIcon: Icon(Icons.library_music_rounded), label: 'ライブラリ'),
+              NavigationDestination(icon: Icon(Icons.queue_music_outlined),
+                  selectedIcon: Icon(Icons.queue_music_rounded), label: 'プレイリスト'),
+              NavigationDestination(icon: Icon(Icons.search_rounded), label: '検索'),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -283,3 +249,4 @@ class _LibraryGate extends StatelessWidget {
             child: Padding(padding: const EdgeInsets.all(32), child: body)));
   }
 }
+

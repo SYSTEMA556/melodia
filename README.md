@@ -1,6 +1,6 @@
 # barefoot（旧名 Melodia）
 
-Apple Music 風の見た目で、端末に入っている音楽ファイルを再生する Android 用プレーヤーです（Flutter 製）。
+端末に入っている音楽ファイルを再生する Android 用プレーヤーです（Flutter 製）。ジャケットを主役にした独自のインターフェースと、ライト／ダークの両テーマに対応しています。
 
 ## できること
 
@@ -111,3 +111,4 @@ Music/
 | `lib/widgets.dart` | ジャケット画像、曲の行、ミニプレーヤー、メニュー |
 | `lib/screens/` | 各画面 |
 | `android/.../MainActivity.kt` | 端末の音楽ライブラリ（MediaStore）とジャケット画像の取得 |
+

@@ -1,5 +1,5 @@
 name: melodia
-description: "Apple Music風のAndroid向けローカル音楽プレーヤー"
+description: "Android向けローカル音楽プレーヤー"
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -29,3 +29,4 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+

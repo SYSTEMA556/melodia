@@ -32,7 +32,7 @@ class PlaylistsScreen extends StatelessWidget {
     final smart = <(IconData, Color, String, List<Song> Function(), bool)>[
       (
         Icons.star_rounded,
-        const Color(0xFFFFB300),
+        const Color(0xFFB58A4A),
         'お気に入り',
         () => store.songs.where((s) => data.isFavorite(s.id)).toList(),
         false
@@ -46,14 +46,14 @@ class PlaylistsScreen extends StatelessWidget {
       ),
       (
         Icons.history_rounded,
-        const Color(0xFF5E5CE6),
+        const Color(0xFF6D78A5),
         '最近再生した曲',
         () => ids(data.recent),
         false
       ),
       (
         Icons.new_releases_rounded,
-        const Color(0xFF30B0C7),
+        const Color(0xFF4F8277),
         '最近追加した曲',
         () => ([...store.songs]
               ..sort((a, b) => b.dateAdded.compareTo(a.dateAdded)))
@@ -87,14 +87,10 @@ class PlaylistsScreen extends StatelessWidget {
                     width: 56,
                     height: 56,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(6),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [color, color.withValues(alpha: 0.6)],
-                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      color: Color.alphaBlend(color.withValues(alpha: 0.19), Theme.of(context).colorScheme.surfaceContainerHigh),
                     ),
-                    child: Icon(icon, color: Colors.white, size: 30),
+                    child: Icon(icon, color: actionColor(context), size: 26),
                   ),
                   title: Text(title, style: const TextStyle(fontSize: 17)),
                   subtitle: Text('${songs().length}曲',
@@ -116,13 +112,12 @@ class PlaylistsScreen extends StatelessWidget {
                   decoration: BoxDecoration(
                     color:
                         Theme.of(context).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child:
-                      const Icon(Icons.add_rounded, color: accent, size: 30),
+                  child: Icon(Icons.add_rounded, color: actionColor(context), size: 28),
                 ),
-                title: const Text('新規プレイリスト…',
-                    style: TextStyle(color: accent, fontSize: 17)),
+                title: Text('新規プレイリスト…',
+                    style: TextStyle(color: actionColor(context), fontSize: 17, fontWeight: FontWeight.w600)),
                 onTap: () => _create(context),
               ),
               for (final p in data.playlists)
@@ -418,12 +413,27 @@ class SearchBarField extends StatelessWidget {
         filled: true,
         fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
         isDense: true,
-        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+        contentPadding: const EdgeInsets.symmetric(vertical: 16),
+        suffixIcon: controller != null && controller!.text.isNotEmpty
+            ? IconButton(
+                tooltip: '検索をクリア',
+                onPressed: () {
+                  controller!.clear();
+                  onChanged('');
+                },
+                icon: const Icon(Icons.close_rounded),
+              )
+            : null,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: actionColor(context), width: 1.5),
         ),
       ),
     );
   }
 }
+

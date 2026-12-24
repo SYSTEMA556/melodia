@@ -117,10 +117,7 @@ class Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final fill = dark
-        ? const Color(0xFF1C1C1E).withValues(alpha: opacity)
-        : const Color(0xFFF9F9F9).withValues(alpha: opacity);
+    final fill = Theme.of(context).colorScheme.surfaceContainerHigh.withValues(alpha: opacity);
     final content = BackdropFilter(
       filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
       child: DecoratedBox(
@@ -187,8 +184,8 @@ class _LargeTitleDelegate extends SliverPersistentHeaderDelegate {
     required this.bottomHeight,
   });
 
-  static const bar = 48.0;
-  static const large = 56.0;
+  static const bar = 56.0;
+  static const large = 24.0;
 
   @override
   double get minExtent => top + bar;
@@ -198,93 +195,49 @@ class _LargeTitleDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    final range = maxExtent - minExtent;
-    final t = range <= 0 ? 1.0 : (shrinkOffset / range).clamp(0.0, 1.0);
-    final collapsed = t > 0.82;
+    final t = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0).toDouble();
     final theme = Theme.of(context);
-    final bg = theme.scaffoldBackgroundColor;
-    final header = Stack(
-      fit: StackFit.expand,
-      children: [
-        // 縮んだ時だけ、すりガラスと下線
-        AnimatedOpacity(
-          opacity: collapsed ? 1 : 0,
-          duration: const Duration(milliseconds: 180),
-          child: Glass(
-            opacity: 0.78,
-            border: Border(bottom: BorderSide(color: hairline(context), width: 0.5)),
-            child: const SizedBox.expand(),
-          ),
-        ),
-        if (!collapsed) ColoredBox(color: bg.withValues(alpha: 1 - t)),
-        // 上の細い帯：小さな題名とボタン
-        Positioned(
-          top: top,
-          left: 0,
-          right: 0,
-          height: bar,
-          child: Row(
-            children: [
-              SizedBox(width: math.max(56.0, 48.0 * actions.length + 8)),
-              Expanded(
-                child: AnimatedOpacity(
-                  opacity: collapsed ? 1 : 0,
-                  duration: const Duration(milliseconds: 160),
-                  child: Text(title,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.2)),
-                ),
-              ),
-              SizedBox(
-                width: math.max(56.0, 48.0 * actions.length + 8),
-                child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  ...actions,
-                  const SizedBox(width: 6),
-                ]),
-              ),
-            ],
-          ),
-        ),
-        // 大きな題名（スクロールで薄くなりながら上へ）
-        Positioned(
-          left: 20,
-          right: 20,
-          top: top + bar + (1 - t) * 0 - shrinkOffset.clamp(0.0, range) * 0.35,
-          height: large,
-          child: Opacity(
-            opacity: (1 - t * 1.6).clamp(0.0, 1.0),
-            child: Transform.scale(
-              scale: 1 - t * 0.08,
-              alignment: Alignment.centerLeft,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(title,
+    return Material(
+      color: theme.scaffoldBackgroundColor,
+      child: Stack(
+        children: [
+          Positioned(
+            top: top,
+            left: 20,
+            right: 12,
+            height: bar + large * (1 - t),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
                     maxLines: 1,
-                    style: const TextStyle(
-                        fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -0.8, height: 1.1)),
-              ),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 30.0 - 10.0 * t,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.6,
+                    ),
+                  ),
+                ),
+                ...actions,
+              ],
             ),
           ),
-        ),
-        if (bottom != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: bottomHeight,
-            child: Opacity(opacity: (1 - t * 1.4).clamp(0.0, 1.0), child: bottom),
-          ),
-      ],
+          if (bottom != null && t < 0.7)
+            Positioned(left: 0, right: 0, bottom: 0, height: bottomHeight,
+              child: Opacity(opacity: (1 - t / 0.7).clamp(0.0, 1.0), child: bottom)),
+          if (overlapsContent)
+            Positioned(left: 0, right: 0, bottom: 0,
+              child: Divider(height: 1, color: theme.colorScheme.outlineVariant)),
+        ],
+      ),
     );
-    return header;
   }
 
   @override
   bool shouldRebuild(covariant _LargeTitleDelegate old) =>
-      old.title != title || old.top != top || old.actions != actions || old.bottom != bottom;
+      old.title != title || old.top != top || old.actions != actions || old.bottom != bottom || old.bottomHeight != bottomHeight;
 }
 
 /// 大見出しの右上に置く丸いボタン
@@ -302,7 +255,11 @@ class HeaderButton extends StatelessWidget {
         Haptics.tap();
         onPressed();
       },
-      icon: Icon(icon, color: accent, size: 24),
+      style: IconButton.styleFrom(
+        backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+        foregroundColor: actionColor(context),
+      ),
+      icon: Icon(icon, size: 22),
     );
   }
 }
@@ -319,7 +276,7 @@ class ArtworkPalette {
   const ArtworkPalette(this.base, this.vivid, this.light);
 
   static const fallback =
-      ArtworkPalette(Color(0xFF2A2A35), Color(0xFFFA2D48), Color(0xFF6A6A80));
+      ArtworkPalette(Color(0xFF242033), Color(0xFF7462D0), Color(0xFFC5B7FF));
 
   static final Map<String, Future<ArtworkPalette>> _cache = {};
 
@@ -476,3 +433,4 @@ class _MarqueeState extends State<Marquee> with SingleTickerProviderStateMixin {
     });
   }
 }
+

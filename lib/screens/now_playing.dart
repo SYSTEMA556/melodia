@@ -63,12 +63,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             ),
           );
         }
+        final compact = MediaQuery.sizeOf(context).height < 550 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.4;
         return GestureDetector(
-          onVerticalDragUpdate: panel != _Panel.artwork
+          onVerticalDragUpdate: compact || panel != _Panel.artwork
               ? null
               : (d) => setState(
                   () => _drag = (_drag + d.delta.dy).clamp(0.0, 600.0)),
-          onVerticalDragEnd: panel != _Panel.artwork
+          onVerticalDragCancel: () => setState(() => _drag = 0),
+          onVerticalDragEnd: compact || panel != _Panel.artwork
               ? null
               : (d) {
                   if (_drag > 140 || (d.primaryVelocity ?? 0) > 700) {
@@ -95,7 +98,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                     Positioned.fill(child: _PaletteBackdrop(song: song)),
                     Positioned.fill(child: _AmbientBackground(song: song)),
                     SafeArea(
-                      child: Column(
+                      child: LayoutBuilder(builder: (context, box) {
+                        final controls = Column(
                         children: [
                           _grabber(),
                           if (panel != _Panel.artwork) _compactHeader(song),
@@ -116,7 +120,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                           _bottomRow(),
                           const SizedBox(height: 8),
                         ],
-                      ),
+                        );
+                        if (!compact) return controls;
+                        return SingleChildScrollView(
+                          child: SizedBox(
+                            height: math.max(box.maxHeight, 560.0 * MediaQuery.textScalerOf(context).scale(1)),
+                            child: controls,
+                          ),
+                        );
+                      }),
                     ),
                   ],
                 ),
@@ -130,21 +142,23 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     );
   }
 
-  Widget _grabber() => GestureDetector(
-        onTap: () => Navigator.of(context).pop(),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 40),
-          color: Colors.transparent,
-          child: Container(
-            width: 40,
-            height: 5,
-            decoration: BoxDecoration(
-              color: Colors.white38,
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
+  Widget _grabber() => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Row(
+      children: [
+        IconButton(
+          tooltip: '再生画面を閉じる',
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 30),
         ),
-      );
+        const Expanded(
+          child: Text('再生中', textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+        ),
+        const SizedBox(width: 48),
+      ],
+    ),
+  );
 
   Widget _compactHeader(Song song) => Padding(
         padding: const EdgeInsets.fromLTRB(24, 4, 12, 8),
@@ -163,7 +177,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         padding: const EdgeInsets.fromLTRB(28, 8, 14, 0),
         child: Row(
           children: [
-            Expanded(child: _titleTexts(song, 21, 19)),
+            Expanded(child: _titleTexts(song, 24, 16)),
             _favButton(song),
             _moreButton(song),
           ],
@@ -194,6 +208,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         builder: (context, _) {
           final fav = UserData.instance.isFavorite(song.id);
           return IconButton(
+            tooltip: fav ? 'お気に入りから削除' : 'お気に入りに追加',
             icon: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
@@ -210,6 +225,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       );
 
   Widget _moreButton(Song song) => IconButton(
+        tooltip: '曲のメニュー',
         icon: Container(
           padding: const EdgeInsets.all(3),
           decoration: const BoxDecoration(
@@ -220,30 +236,47 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       );
 
   Widget _bottomRow() {
-    Widget btn(IconData icon, bool active, VoidCallback onTap) => IconButton(
-          onPressed: onTap,
-          icon: Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: active ? Colors.white : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
+    Widget btn(IconData icon, String label, bool active, VoidCallback onTap) =>
+      Expanded(
+        child: Semantics(
+          selected: active,
+          child: TextButton(
+            onPressed: onTap,
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: active ? Colors.white24 : Colors.transparent,
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
-            child: Icon(icon,
-                color: active ? Colors.black87 : Colors.white70, size: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 23),
+                const SizedBox(height: 4),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11)),
+              ],
+            ),
           ),
-        );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 40),
+        ),
+      );
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.black26,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white12),
+      ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          btn(Icons.lyrics_outlined, panel == _Panel.lyrics,
+          btn(Icons.lyrics_outlined, '歌詞', panel == _Panel.lyrics,
               () => _toggle(_Panel.lyrics)),
-          btn(Icons.equalizer_rounded, false, () {
+          btn(Icons.equalizer_rounded, '音質調整', false, () {
             Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const EqualizerScreen()));
           }),
-          btn(Icons.format_list_bulleted_rounded, panel == _Panel.queue,
+          btn(Icons.queue_music_rounded, 'キュー', panel == _Panel.queue,
               () => _toggle(_Panel.queue)),
         ],
       ),
@@ -251,9 +284,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   }
 }
 
-/// 大きなジャケット：一時停止中は少し縮む（Apple Music と同じ動き）
 /// 大きなジャケット
-/// ・一時停止中は少し縮む（Apple Music と同じ動き）
+/// ・一時停止中はわずかに縮む
 /// ・左右にスワイプで曲送り
 /// ・影はジャケットの色
 class _BigArtwork extends StatefulWidget {
@@ -284,11 +316,13 @@ class _BigArtworkState extends State<_BigArtwork> {
   Widget build(BuildContext context) {
     final song = widget.song;
     return LayoutBuilder(builder: (context, box) {
-      final size = (box.maxWidth - 56).clamp(100.0, box.maxHeight - 24);
+      final size = math.max(0.0, math.min(box.maxWidth - 48, box.maxHeight - 20));
+      if (size < 24) return const SizedBox.shrink();
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: (d) => setState(() => _dx += d.delta.dx),
         onHorizontalDragEnd: _end,
+        onHorizontalDragCancel: () => setState(() => _dx = 0),
         child: Center(
           child: StreamBuilder<bool>(
             stream: PlayerController.instance.player.playingStream,
@@ -308,7 +342,7 @@ class _BigArtworkState extends State<_BigArtwork> {
                       ..rotateZ(_dx / 4000),
                     transformAlignment: Alignment.bottomCenter,
                     child: AnimatedScale(
-                      scale: playing ? 1.0 : 0.82,
+                      scale: playing ? 1.0 : 0.94,
                       duration: const Duration(milliseconds: 500),
                       curve: playing ? Curves.easeOutBack : Curves.easeOutCubic,
                       child: AnimatedContainer(
@@ -317,8 +351,8 @@ class _BigArtworkState extends State<_BigArtwork> {
                           borderRadius: BorderRadius.circular(14),
                           boxShadow: [
                             BoxShadow(
-                              color: glow.withValues(alpha: playing ? 0.55 : 0.25),
-                              blurRadius: playing ? 60 : 30,
+                              color: glow.withValues(alpha: playing ? 0.30 : 0.16),
+                              blurRadius: playing ? 28 : 16,
                               spreadRadius: -6,
                               offset: Offset(0, playing ? 26 : 12),
                             ),
@@ -390,9 +424,9 @@ class _PaletteBackdrop extends StatelessWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Color.lerp(base, vivid, 0.35)!,
-                    base!,
-                    Color.lerp(base, Colors.black, 0.55)!,
+                    Color.lerp(base, vivid, 0.16)!,
+                    Color.lerp(base, Colors.black, 0.25)!,
+                    const Color(0xFF14131A),
                   ],
                   stops: const [0, 0.5, 1],
                 ),
@@ -439,16 +473,17 @@ class _ProgressBarState extends State<_ProgressBar> {
                   thumbColor: Colors.white,
                   trackHeight: _dragValue != null ? 7 : 4,
                   thumbShape: RoundSliderThumbShape(
-                      enabledThumbRadius: _dragValue != null ? 7 : 0),
+                      enabledThumbRadius: _dragValue != null ? 9 : 6),
                   overlayShape: SliderComponentShape.noOverlay,
                 ),
                 child: Slider(
                   value: value,
                   min: 0,
                   max: maxMs <= 0 ? 1.0 : maxMs,
-                  onChangeStart: (v) => setState(() => _dragValue = v),
-                  onChanged: (v) => setState(() => _dragValue = v),
-                  onChangeEnd: (v) {
+                  semanticFormatterCallback: (v) => formatDuration(Duration(milliseconds: v.toInt())),
+                  onChangeStart: maxMs <= 0 ? null : (v) => setState(() => _dragValue = v),
+                  onChanged: maxMs <= 0 ? null : (v) => setState(() => _dragValue = v),
+                  onChangeEnd: maxMs <= 0 ? null : (v) {
                     pc.player.seek(Duration(milliseconds: v.toInt()));
                     setState(() => _dragValue = null);
                   },
@@ -606,8 +641,8 @@ class _SkipButtonState extends State<_SkipButton> {
             child: SizedBox(
               width: 64,
               height: 64,
-              child: Icon(widget.forward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
-                  size: 50, color: Colors.white),
+              child: Icon(widget.forward ? Icons.skip_next_rounded : Icons.skip_previous_rounded,
+                  size: 36, color: Colors.white),
             ),
           ),
         ),
@@ -652,15 +687,16 @@ class _PlayPauseButtonState extends State<_PlayPauseButton> with SingleTickerPro
               Haptics.medium();
               pc.togglePlay();
             },
-            child: SizedBox(
-              width: 86,
-              height: 86,
+            child: Container(
+              width: 76,
+              height: 76,
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
               child: Center(
                 child: AnimatedIcon(
                   icon: AnimatedIcons.play_pause,
                   progress: CurvedAnimation(parent: _c, curve: Curves.easeInOut),
-                  size: 64,
-                  color: Colors.white,
+                  size: 42,
+                  color: const Color(0xFF211E2A),
                 ),
               ),
             ),
@@ -1004,7 +1040,7 @@ class _AmbientBackgroundState extends State<_AmbientBackground>
             );
           },
         ),
-        Container(color: Colors.black.withValues(alpha: 0.32)),
+        Container(color: Colors.black.withValues(alpha: 0.46)),
       ],
     );
   }
@@ -1044,3 +1080,4 @@ class _CenterInfo extends StatelessWidget {
     );
   }
 }
+

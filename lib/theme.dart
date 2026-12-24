@@ -1,81 +1,100 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-/// Apple Music 風のピンクがかった赤
-const accent = Color(0xFFFA2D48);
+/// barefoot の識別色。画面内の文字・操作にはテーマの primary を使う。
+const accent = Color(0xFF7462D0);
 
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
-  final bg = dark ? Colors.black : Colors.white;
+  const ink = Color(0xFF211E2A);
+  final bg = dark ? const Color(0xFF14131A) : const Color(0xFFF7F6F3);
+  final primary = dark ? const Color(0xFFC5B7FF) : const Color(0xFF5542A9);
   final scheme = ColorScheme.fromSeed(
     seedColor: accent,
     brightness: brightness,
   ).copyWith(
-    primary: accent,
+    primary: primary,
+    onPrimary: dark ? const Color(0xFF241B48) : Colors.white,
+    primaryContainer: dark ? const Color(0xFF393050) : const Color(0xFFE9E3FA),
+    onPrimaryContainer: dark ? const Color(0xFFE6DEFF) : const Color(0xFF382778),
     surface: bg,
-    onSurface: dark ? Colors.white : Colors.black,
-    surfaceContainerHighest:
-        dark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7),
+    onSurface: dark ? const Color(0xFFF1EFF5) : ink,
+    onSurfaceVariant: dark ? const Color(0xFFBBB6C6) : const Color(0xFF625E6C),
+    surfaceContainer: dark ? const Color(0xFF201E28) : const Color(0xFFEFEDF0),
+    surfaceContainerHigh: dark ? const Color(0xFF292633) : Colors.white,
+    surfaceContainerHighest: dark ? const Color(0xFF312E3B) : const Color(0xFFE8E5EB),
+    outlineVariant: dark ? const Color(0xFF484451) : const Color(0xFFDAD6DF),
   );
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     brightness: brightness,
     scaffoldBackgroundColor: bg,
-    splashFactory: NoSplash.splashFactory,
-    highlightColor: dark ? Colors.white10 : Colors.black12,
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
     }),
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
       surfaceTintColor: Colors.transparent,
-      foregroundColor: accent,
+      foregroundColor: scheme.onSurface,
       elevation: 0,
-      scrolledUnderElevation: 0.5,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
       titleTextStyle: TextStyle(
-        fontSize: 17,
-        fontWeight: FontWeight.w600,
-        color: dark ? Colors.white : Colors.black,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: scheme.onSurface,
       ),
     ),
     dividerTheme: DividerThemeData(
-      color: dark ? const Color(0xFF2C2C2E) : const Color(0xFFE5E5EA),
-      thickness: 0.6,
-      space: 0.6,
+      color: scheme.outlineVariant,
+      thickness: 0.7,
+      space: 0.7,
     ),
-    listTileTheme: const ListTileThemeData(iconColor: accent),
+    listTileTheme: ListTileThemeData(iconColor: primary),
     sliderTheme: const SliderThemeData(
-      trackHeight: 3,
-      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 6),
-      overlayShape: RoundSliderOverlayShape(overlayRadius: 14),
+      trackHeight: 4,
+      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7),
+      overlayShape: RoundSliderOverlayShape(overlayRadius: 18),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: dark ? const Color(0xF2121212) : const Color(0xF7F9F9F9),
-      indicatorColor: Colors.transparent,
-      height: 62,
-      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w500,
-            color: s.contains(WidgetState.selected)
-                ? accent
-                : (dark ? Colors.white54 : Colors.black45),
-          )),
-      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
-            color: s.contains(WidgetState.selected)
-                ? accent
-                : (dark ? Colors.white54 : Colors.black45),
-          )),
+      backgroundColor: bg,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: scheme.primaryContainer,
+      height: 68,
+      elevation: 0,
+      labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+        fontSize: 11,
+        fontWeight: states.contains(WidgetState.selected)
+            ? FontWeight.w700 : FontWeight.w500,
+        color: states.contains(WidgetState.selected)
+            ? scheme.primary : scheme.onSurfaceVariant,
+      )),
+      iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+        color: states.contains(WidgetState.selected)
+            ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+        size: 24,
+      )),
     ),
-    cupertinoOverrideTheme: const CupertinoThemeData(primaryColor: accent),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+    ),
+    cupertinoOverrideTheme: CupertinoThemeData(primaryColor: primary),
   );
 }
 
-/// 薄いグレーの文字色（サブテキスト用）
-Color subtleColor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-        ? Colors.white54
-        : const Color(0xFF8A8A8E);
+Color subtleColor(BuildContext context) => Theme.of(context).colorScheme.onSurfaceVariant;
+Color actionColor(BuildContext context) => Theme.of(context).colorScheme.primary;
 
 /// 大きな見出し（「ライブラリ」など）
 class LargeTitle extends StatelessWidget {
@@ -92,7 +111,7 @@ class LargeTitle extends StatelessWidget {
           Expanded(
             child: Text(text,
                 style: const TextStyle(
-                    fontSize: 32,
+                    fontSize: 30,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5)),
           ),
@@ -118,16 +137,16 @@ class SectionTitle extends StatelessWidget {
           Expanded(
             child: Text(text,
                 style: const TextStyle(
-                    fontSize: 21, fontWeight: FontWeight.w700)),
+                    fontSize: 20, fontWeight: FontWeight.w700)),
           ),
           if (onMore != null)
             TextButton(
               onPressed: onMore,
-              child: const Text('すべて表示',
-                  style: TextStyle(color: accent, fontSize: 15)),
+              child: const Text('すべて表示', style: TextStyle(fontSize: 13)),
             ),
         ],
       ),
     );
   }
 }
+
