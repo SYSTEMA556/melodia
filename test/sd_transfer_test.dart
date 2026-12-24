@@ -77,7 +77,7 @@ void main() {
     final f = await source('a', [1]);
     final result = await copy([song(f.path, artist: '..', album: 'CON')]);
     expect(result.copied, 1);
-    expect(await File('${card.path}/不明/_CON/track.mp3').exists(), isTrue);
+    expect(await File('${card.path}/$unknownArtist/_CON/track.mp3').exists(), isTrue);
   });
 
   test('元ファイルが見つからなくても他の曲の転送を続ける', () async {
