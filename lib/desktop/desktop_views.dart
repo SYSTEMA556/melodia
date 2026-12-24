@@ -10,6 +10,7 @@ import '../models.dart';
 import '../widgets.dart' show ArtworkView, pickAlbumCover;
 import 'desktop_actions.dart';
 import 'phone_sync.dart';
+import 'sd_transfer_dialog.dart';
 import 'desktop_library.dart';
 import 'desktop_player.dart';
 import 'duplicates.dart';
@@ -71,6 +72,7 @@ class _AlbumTile extends StatelessWidget {
         PopupMenuItem(value: 'uncover', height: 34, child: Text('設定した画像を外す')),
         PopupMenuItem(value: 'explorer', height: 34, child: Text('エクスプローラーで表示')),
         PopupMenuItem(value: 'phone', height: 34, child: Text('アルバムをスマホに送る…')),
+        PopupMenuItem(value: 'sd', height: 34, child: Text('アルバムをSDカードに転送…')),
         PopupMenuDivider(),
         PopupMenuItem(
             value: 'trash',
@@ -98,6 +100,8 @@ class _AlbumTile extends StatelessWidget {
         DesktopLibrary.showInExplorer(album.firstSong.path);
       case 'phone':
         deskSendToPhone(context, album.songs);
+      case 'sd':
+        await deskSendToSdCard(context, album.songs);
       case 'trash':
         deskConfirmDelete(context, album.songs);
     }
@@ -1307,3 +1311,4 @@ class _DuplicatesViewState extends State<DuplicatesView> {
     );
   }
 }
+
