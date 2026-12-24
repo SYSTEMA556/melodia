@@ -29,11 +29,20 @@ class HomeScreen extends StatelessWidget {
                 data.mostPlayed.map(store.songById).whereType<Song>().toList();
             final favs = store.songs.where((s) => data.isFavorite(s.id)).toList();
             final children = <Widget>[
-                _ShuffleAllCard(count: store.songs.length),
-                SectionTitle('最近追加した項目',
-                    onMore: () => AppNav.push(
-                        context, const AlbumsScreen(sortByAdded: true))),
-                _AlbumRow(albums: store.recentlyAdded),
+                _ShuffleAllCard(count: store.songs.length, albums: store.recentlyAdded),
+                if (store.songs.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+                    child: Column(children: [
+                      Icon(Icons.library_music_outlined, size: 48, color: subtleColor(context)),
+                      const SizedBox(height: 12),
+                      const Text('曲がまだありません', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 6),
+                      Text('端末に音楽ファイルを追加すると、ここに表示されます。',
+                          textAlign: TextAlign.center, style: TextStyle(color: subtleColor(context))),
+                      TextButton(onPressed: () => store.load(), child: const Text('再読み込み')),
+                    ]),
+                  ),
                 if (recentSongs.isNotEmpty) ...[
                   SectionTitle('最近再生した曲',
                       onMore: () => AppNav.push(
@@ -46,6 +55,12 @@ class HomeScreen extends StatelessWidget {
                                 .toList(),
                           ))),
                   _SongCardRow(songs: recentSongs),
+                ],
+                if (store.recentlyAdded.isNotEmpty) ...[
+                SectionTitle('最近追加した項目',
+                    onMore: () => AppNav.push(
+                        context, const AlbumsScreen(sortByAdded: true))),
+                _AlbumRow(albums: store.recentlyAdded),
                 ],
                 if (most.isNotEmpty) ...[
                   SectionTitle('よく聴く曲',
@@ -97,56 +112,57 @@ class HomeScreen extends StatelessWidget {
 
 class _ShuffleAllCard extends StatelessWidget {
   final int count;
-  const _ShuffleAllCard({required this.count});
+  final List<Album> albums;
+  const _ShuffleAllCard({required this.count, required this.albums});
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      child: Pressable(
-        scale: 0.97,
-        onTap: () => PlayerController.instance
-            .playSongs(LibraryStore.instance.songs, shuffle: true),
-        child: Container(
-          height: 110,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFFFA2D48), Color(0xFFFF6B5A), Color(0xFFB5179E)],
-            ),
-          ),
-          padding: const EdgeInsets.all(18),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text('すべての曲をシャッフル',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Text('$count曲',
-                        style: const TextStyle(
-                            color: Colors.white70, fontSize: 14)),
-                  ],
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHigh,
+          border: Border.all(color: scheme.outlineVariant),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('コレクション', style: TextStyle(
+                        color: subtleColor(context), fontSize: 12, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 8),
+                      Text('$count 曲', style: const TextStyle(
+                        fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.8)),
+                      if (albums.isNotEmpty)
+                        Text('端末内のライブラリ', style: TextStyle(color: subtleColor(context))),
+                    ],
+                  ),
                 ),
-              ),
-              Container(
-                width: 54,
-                height: 54,
-                decoration: const BoxDecoration(
-                    color: Colors.white, shape: BoxShape.circle),
-                child: const Icon(Icons.shuffle_rounded,
-                    color: accent, size: 28),
-              ),
-            ],
-          ),
+                if (albums.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: ArtworkView(album: albums.first, size: 88, radius: 14, resolution: 300),
+                  )
+                else
+                  Icon(Icons.library_music_outlined, size: 56, color: scheme.primary),
+              ],
+            ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: count == 0 ? null : () => PlayerController.instance
+                  .playSongs(LibraryStore.instance.songs, shuffle: true),
+              icon: const Icon(Icons.shuffle_rounded),
+              label: const Text('すべての曲をシャッフル'),
+            ),
+          ],
         ),
       ),
     );
@@ -160,7 +176,7 @@ class _AlbumRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 200,
+      height: 166 + MediaQuery.textScalerOf(context).scale(37),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -184,7 +200,7 @@ class _SongCardRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 180,
+      height: 146 + MediaQuery.textScalerOf(context).scale(37),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -200,7 +216,7 @@ class _SongCardRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ArtworkView(song: s, size: 130, radius: 10, shadow: true),
+                  ArtworkView(song: s, size: 130, radius: 12, shadow: false),
                   const SizedBox(height: 6),
                   Text(s.title,
                       maxLines: 1,
@@ -221,3 +237,4 @@ class _SongCardRow extends StatelessWidget {
     );
   }
 }
+

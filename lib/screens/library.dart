@@ -94,7 +94,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (row != null && row < _offsets.length) {
         final top = start + _offsets[row];
         final pos = _scroll.position;
-        final viewTop = pos.pixels + MediaQuery.paddingOf(context).top + 52;
+        final viewTop = pos.pixels + MediaQuery.paddingOf(context).top + 56;
         final viewBottom = pos.pixels + pos.viewportDimension - MediaQuery.paddingOf(context).bottom;
         show = top + _extents[row] < viewTop || top > viewBottom;
       }
@@ -125,7 +125,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // アルバム／フォルダの見出しがあれば見出しから
     if (row > 0 && _extents[row - 1] != _extents[row]) row--;
     final pos = _scroll.position;
-    final target = (start + _offsets[row] - MediaQuery.paddingOf(context).top - 52)
+    final target = (start + _offsets[row] - MediaQuery.paddingOf(context).top - 56)
         .clamp(0.0, pos.maxScrollExtent);
     _scroll.jumpTo(target);
   }
@@ -168,7 +168,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         children: [
           RefreshIndicator(
             color: accent,
-            edgeOffset: pad.top + 48,
+            edgeOffset: pad.top + 56,
             onRefresh: () async => setState(_resort),
             child: NotificationListener<ScrollMetricsNotification>(
               onNotification: (_) {
@@ -382,7 +382,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       (Icons.star_rounded, 'お気に入り', favoritesScreen),
     ];
     return SizedBox(
-      height: 44,
+      height: 54,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -395,11 +395,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(18),
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icon, size: 17, color: accent),
+                    Icon(icon, size: 18, color: actionColor(context)),
                     const SizedBox(width: 6),
                     Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                   ]),
@@ -1166,3 +1167,4 @@ class EditableAlbumArt extends StatelessWidget {
     );
   }
 }
+

@@ -18,6 +18,13 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   String query = '';
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +44,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 a.artist.toLowerCase().contains(q))
             .take(20)
             .toList();
-    final songs = store.search(query).take(60).toList();
+    final songs = q.isEmpty ? <Song>[] : store.search(query).take(60).toList();
+    final genres = q.isEmpty ? _genres(store) : <MapEntry<String, List<Song>>>[];
 
     return Scaffold(
       body: CustomScrollView(
@@ -48,7 +56,7 @@ class _SearchScreenState extends State<SearchScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child:
-                    SearchBarField(onChanged: (v) => setState(() => query = v)),
+                    SearchBarField(controller: _controller, onChanged: (v) => setState(() => query = v)),
               ),
             ),
             // 何も入力していない時は「ジャンルから探す」のタイル
@@ -61,11 +69,11 @@ class _SearchScreenState extends State<SearchScreen> {
                     crossAxisCount: 2,
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 12,
-                    childAspectRatio: 1.6,
+                    childAspectRatio: 1.3,
                   ),
                   delegate: SliverChildBuilderDelegate(
-                    (context, i) => _GenreTile(entry: _genres(store)[i]),
-                    childCount: _genres(store).length,
+                    (context, i) => _GenreTile(entry: genres[i]),
+                    childCount: genres.length,
                   ),
                 ),
               ),
@@ -113,7 +121,7 @@ class _SearchScreenState extends State<SearchScreen> {
               const SliverToBoxAdapter(child: SectionTitle('アルバム')),
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: 200,
+                  height: 166 + MediaQuery.textScalerOf(context).scale(37),
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -160,50 +168,37 @@ class _SearchScreenState extends State<SearchScreen> {
 List<MapEntry<String, List<Song>>> _genres(LibraryStore store) =>
     store.genres.entries.toList()..sort((a, b) => b.value.length.compareTo(a.value.length));
 
-/// ジャンルのタイル：ジャンル名から決まる色のグラデーションに、
-/// 代表曲のジャケットを斜めに傾けて添える（Apple Music の「カテゴリ」風）
+/// ジャンルのタイル：曲数と代表曲のジャケットで案内する。
 class _GenreTile extends StatelessWidget {
   final MapEntry<String, List<Song>> entry;
   const _GenreTile({required this.entry});
 
-  static const _palettes = [
-    [Color(0xFFFF5F6D), Color(0xFFFFC371)],
-    [Color(0xFF4568DC), Color(0xFFB06AB3)],
-    [Color(0xFF11998E), Color(0xFF38EF7D)],
-    [Color(0xFFFC466B), Color(0xFF3F5EFB)],
-    [Color(0xFFF7971E), Color(0xFFFFD200)],
-    [Color(0xFF8E2DE2), Color(0xFF4A00E0)],
-    [Color(0xFF00B4DB), Color(0xFF0083B0)],
-    [Color(0xFFEE0979), Color(0xFFFF6A00)],
-  ];
-
   @override
   Widget build(BuildContext context) {
     final name = entry.key;
-    final colors = _palettes[name.codeUnits.fold<int>(0, (a, c) => a + c) % _palettes.length];
+    final scheme = Theme.of(context).colorScheme;
     return Pressable(
       scale: 0.96,
       onTap: () => AppNav.push(context, SongListScreen(title: name, songs: () => entry.value)),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: colors,
-            ),
+            color: scheme.surfaceContainerHigh,
+            border: Border.all(color: scheme.outlineVariant),
+            borderRadius: BorderRadius.circular(16),
           ),
           child: Stack(
             children: [
-              Positioned(
-                right: -14,
-                bottom: -10,
-                child: Transform.rotate(
-                  angle: 0.42,
-                  child: ArtworkView(song: entry.value.first, size: 70, radius: 6, shadow: true, resolution: 200),
+              if (entry.value.isNotEmpty)
+                Positioned(
+                  right: -8,
+                  bottom: -12,
+                  child: Transform.rotate(
+                    angle: 0.12,
+                    child: ArtworkView(song: entry.value.first, size: 56, radius: 8, resolution: 200),
+                  ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
@@ -212,11 +207,11 @@ class _GenreTile extends StatelessWidget {
                     Text(name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, height: 1.15)),
+                        style: TextStyle(
+                            color: scheme.onSurface, fontSize: 16, fontWeight: FontWeight.w700, height: 1.15)),
                     const Spacer(),
                     Text('${entry.value.length}曲',
-                        style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
+                        style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
                   ],
                 ),
               ),
@@ -227,3 +222,4 @@ class _GenreTile extends StatelessWidget {
     );
   }
 }
+
