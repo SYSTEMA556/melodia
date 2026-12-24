@@ -9,6 +9,7 @@ import '../song_sort.dart';
 import '../widgets.dart' show pickAlbumCover;
 import 'desktop_actions.dart';
 import 'phone_sync.dart';
+import 'sd_transfer_dialog.dart';
 import '../section_index.dart';
 import 'desktop_library.dart';
 import 'desktop_player.dart';
@@ -379,6 +380,7 @@ class _SongTableState extends State<SongTable> {
         item('explorer', Icons.folder_open_rounded, 'エクスプローラーで表示'),
         item('phone', Icons.send_to_mobile_rounded,
             songs.length == 1 ? 'スマホに送る…' : '${songs.length}曲をスマホに送る…'),
+        item('sd', Icons.sd_card_rounded, 'SDカードに転送…'),
         const PopupMenuDivider(),
         item('trash', Icons.delete_outline_rounded, 'ごみ箱へ移動…', danger: true),
       ],
@@ -423,6 +425,8 @@ class _SongTableState extends State<SongTable> {
         await DesktopLibrary.showInExplorer(first.path);
       case 'phone':
         await deskSendToPhone(context, songs);
+      case 'sd':
+        await deskSendToSdCard(context, songs);
       case 'trash':
         await deskConfirmDelete(context, songs);
     }
@@ -740,3 +744,4 @@ class _SongTableState extends State<SongTable> {
     );
   }
 }
+

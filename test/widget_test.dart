@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -58,7 +59,12 @@ void main() {
     expect(s.artist, unknownArtist);
     expect(s.disc, 2);
     expect(s.track, 5);
-    expect(s.uri.toString(), 'content://media/external/audio/media/10');
+    if (Platform.isWindows) {
+      expect(s.uri.scheme, 'file');
+      expect(s.uri.pathSegments.last, 'song name.mp3');
+    } else {
+      expect(s.uri.toString(), 'content://media/external/audio/media/10');
+    }
   });
 
   Song song(int id, String title,
